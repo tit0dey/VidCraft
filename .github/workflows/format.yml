@@ -1,0 +1,34 @@
+name: Auto-format Rust
+
+# Manual escape hatch: `cargo fmt` needs a real toolchain, so contributors who
+# touch the Rust core from an environment without one can normalise formatting
+# from CI. Never runs automatically.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fmt:
+    name: cargo fmt --all
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Format
+        run: cargo fmt --all
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet; then
+            echo "already formatted"
+          else
+            git commit -am "style: cargo fmt"
+            git push origin HEAD:${{ github.ref_name }}
+          fi

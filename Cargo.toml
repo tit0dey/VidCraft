@@ -1,0 +1,28 @@
+# VidCraft Rust workspace root.
+#
+# `packages/core-rust` is the single source of truth for every scoring
+# algorithm. It is pure `std` (no third-party crates) so it compiles for
+# native targets *and* wasm32-unknown-unknown with zero supply-chain surface.
+#
+# The Tauri shell lives in `apps/app-tauri/src-tauri` and is intentionally
+# excluded from this workspace: it pulls GUI toolkits that desktop CI cannot
+# build headlessly, while still depending on `packages/core-rust` by path.
+[workspace]
+resolver = "2"
+members = ["packages/core-rust"]
+exclude = ["apps/app-tauri/src-tauri"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+authors = ["VidCraft Contributors"]
+repository = "https://github.com/tit0dey/VidCraft"
+rust-version = "1.75"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

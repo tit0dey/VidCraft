@@ -1,0 +1,46 @@
+{
+  "name": "vidcraft",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Free, unlimited, local-first YouTube creator suite: outlier detection, keyword opportunity, SEO audit, thumbnail analysis and local-only AI coaching. No API keys, no accounts, no telemetry.",
+  "keywords": [
+    "youtube",
+    "seo",
+    "creator-tools",
+    "browser-extension",
+    "tauri",
+    "local-first",
+    "privacy",
+    "vidiq-alternative"
+  ],
+  "homepage": "https://github.com/tit0dey/VidCraft#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tit0dey/VidCraft.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tit0dey/VidCraft/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/extension"
+  ],
+  "scripts": {
+    "test": "node --test packages/yt-parser/test packages/ai-engine/test packages/local-db/test packages/ui/test apps/extension/test",
+    "test:scoring": "node --test apps/extension/test/scoring.test.js",
+    "test:golden": "node scripts/gen-golden.mjs --check",
+    "vendor": "node scripts/vendor.mjs",
+    "vendor:check": "node scripts/vendor.mjs --check",
+    "extension:validate": "node scripts/validate-extension.mjs",
+    "extension:zip": "node scripts/package-extension.mjs",
+    "icons": "node scripts/gen-icons.mjs",
+    "check": "npm run vendor:check && npm run test:golden && npm test && npm run extension:validate",
+    "rust:check": "cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
+    "build": "npm run check && npm run rust:check",
+    "package": "npm run extension:zip"
+  }
+}
