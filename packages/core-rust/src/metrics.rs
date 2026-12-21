@@ -210,7 +210,14 @@ pub fn percentile(sample: &[f64], value: f64) -> f64 {
     v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
     let below = v.iter().filter(|x| **x < value).count();
     let equal = v.iter().filter(|x| **x == value).count();
-    round_to(clamp((below as f64 + equal as f64 / 2.0) / v.len() as f64 * 100.0, 0.0, 100.0), 2)
+    round_to(
+        clamp(
+            (below as f64 + equal as f64 / 2.0) / v.len() as f64 * 100.0,
+            0.0,
+            100.0,
+        ),
+        2,
+    )
 }
 
 #[cfg(test)]

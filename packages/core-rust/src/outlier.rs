@@ -100,7 +100,10 @@ mod tests {
     #[test]
     fn score_blends_momentum_and_evergreen() {
         assert_eq!(outlier_score(4.0, 0.0), 4.0);
-        assert_eq!(outlier_score(4.0, 30.0), round_to(4.0 * (0.25 + 0.75 * 0.3679), 2));
+        assert_eq!(
+            outlier_score(4.0, 30.0),
+            round_to(4.0 * (0.25 + 0.75 * 0.3679), 2)
+        );
         assert_eq!(outlier_score(0.0, 1.0), 0.0);
     }
 

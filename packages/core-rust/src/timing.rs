@@ -63,7 +63,10 @@ pub fn analyze(samples: &[Sample]) -> TimingReport {
     let mut peak = 0.0f64;
 
     for s in samples {
-        if s.weekday as usize >= DAYS || s.hour as usize >= HOURS || !s.vph.is_finite() || s.vph < 0.0
+        if s.weekday as usize >= DAYS
+            || s.hour as usize >= HOURS
+            || !s.vph.is_finite()
+            || s.vph < 0.0
         {
             continue;
         }
@@ -158,11 +161,7 @@ mod tests {
     use super::*;
 
     fn sample(weekday: u8, hour: u8, vph: f64) -> Sample {
-        Sample {
-            weekday,
-            hour,
-            vph,
-        }
+        Sample { weekday, hour, vph }
     }
 
     #[test]

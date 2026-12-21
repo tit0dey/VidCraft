@@ -139,7 +139,10 @@ mod wasm {
     /// Outlier multiplier against a channel median.
     #[wasm_bindgen(js_name = "outlierMultiplier")]
     pub fn outlier_multiplier_js(views: f64, channel_median: f64) -> f64 {
-        crate::outlier::outlier_multiplier(if views > 0.0 { views as u64 } else { 0 }, channel_median)
+        crate::outlier::outlier_multiplier(
+            if views > 0.0 { views as u64 } else { 0 },
+            channel_median,
+        )
     }
 
     /// Recency-weighted outlier score.
@@ -227,7 +230,12 @@ mod wasm {
             },
             &serp,
         );
-        vec![score.demand, score.competition, score.opportunity, score.ease]
+        vec![
+            score.demand,
+            score.competition,
+            score.opportunity,
+            score.ease,
+        ]
     }
 
     /// Verdict label for a keyword score.
@@ -313,7 +321,11 @@ mod wasm {
         let mut i = 0;
         while i + 2 < samples.len() {
             out.push(crate::timing::Sample {
-                weekday: if samples[i] >= 0.0 { samples[i] as u8 } else { 255 },
+                weekday: if samples[i] >= 0.0 {
+                    samples[i] as u8
+                } else {
+                    255
+                },
                 hour: if samples[i + 1] >= 0.0 {
                     samples[i + 1] as u8
                 } else {

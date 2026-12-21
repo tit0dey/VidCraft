@@ -282,8 +282,16 @@ fn rust_matches_golden_fixture() {
         cases += 1;
     }
 
-    assert!(cases >= 100, "expected at least 100 golden cases, saw {}", cases);
-    assert!(fields >= 400, "expected at least 400 golden fields, saw {}", fields);
+    assert!(
+        cases >= 100,
+        "expected at least 100 golden cases, saw {}",
+        cases
+    );
+    assert!(
+        fields >= 400,
+        "expected at least 400 golden fields, saw {}",
+        fields
+    );
 }
 
 #[test]
@@ -304,6 +312,10 @@ fn every_declared_function_is_covered() {
         "timing.windows",
         "thumbnail.audit",
     ] {
-        assert!(names.contains(&required), "missing coverage for {}", required);
+        assert!(
+            names.contains(&required),
+            "missing coverage for {}",
+            required
+        );
     }
 }

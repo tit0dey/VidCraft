@@ -69,7 +69,11 @@ pub fn verdict_for(demand: f64, competition: f64, opportunity: f64) -> &'static 
 }
 
 fn log_scale(value: f64, ceiling: f64) -> f64 {
-    let v = if value.is_finite() && value > 0.0 { value } else { 0.0 };
+    let v = if value.is_finite() && value > 0.0 {
+        value
+    } else {
+        0.0
+    };
     if ceiling <= 0.0 {
         return 0.0;
     }
@@ -77,11 +81,7 @@ fn log_scale(value: f64, ceiling: f64) -> f64 {
 }
 
 /// Scores a keyword from autocomplete breadth plus live SERP statistics.
-pub fn score(
-    suggestion_count: u32,
-    letters_with_results: u32,
-    serp: &SerpStats,
-) -> KeywordScore {
+pub fn score(suggestion_count: u32, letters_with_results: u32, serp: &SerpStats) -> KeywordScore {
     if suggestion_count == 0 && serp.total_results == 0 && serp.top_views.is_empty() {
         return KeywordScore {
             demand: 0.0,
@@ -98,7 +98,11 @@ pub fn score(
     let depth = log_scale(suggestions, 200.0);
     let breadth = letters / 26.0;
     let views = log_scale(crate::metrics::median(&serp.top_views), 1_000_000.0);
-    let freshness = clamp((-serp.days_since_newest_upload.max(0.0) / 45.0).exp(), 0.0, 1.0);
+    let freshness = clamp(
+        (-serp.days_since_newest_upload.max(0.0) / 45.0).exp(),
+        0.0,
+        1.0,
+    );
 
     let demand_raw = depth * 35.0 + breadth * 25.0 + views * 25.0 + freshness * 15.0;
     let demand = round_to(clamp(demand_raw, 0.0, 100.0), 2);
@@ -109,10 +113,8 @@ pub fn score(
     let vph_pressure = log_scale(crate::metrics::median(&serp.top_vph), 500.0);
     let authority = log_scale(serp.median_channel_subs, 1_000_000.0);
 
-    let competition_raw = view_pressure * 40.0
-        + (1.0 - small_ratio) * 30.0
-        + vph_pressure * 20.0
-        + authority * 10.0;
+    let competition_raw =
+        view_pressure * 40.0 + (1.0 - small_ratio) * 30.0 + vph_pressure * 20.0 + authority * 10.0;
     let competition = round_to(clamp(competition_raw, 0.0, 100.0), 2);
 
     let ease = round_to(clamp(100.0 - competition, 0.0, 100.0), 2);
@@ -140,18 +142,28 @@ pub fn signals(suggestion_count: u32, letters_with_results: u32, serp: &SerpStat
         },
         Signal {
             key: "autocomplete_breadth",
-            value: round_to(clamp(letters_with_results as f64, 0.0, 26.0) / 26.0 * 100.0, 2),
+            value: round_to(
+                clamp(letters_with_results as f64, 0.0, 26.0) / 26.0 * 100.0,
+                2,
+            ),
             weight: 25.0,
         },
         Signal {
             key: "serp_views",
-            value: round_to(log_scale(crate::metrics::median(&serp.top_views), 1_000_000.0) * 100.0, 2),
+            value: round_to(
+                log_scale(crate::metrics::median(&serp.top_views), 1_000_000.0) * 100.0,
+                2,
+            ),
             weight: 25.0,
         },
         Signal {
             key: "serp_freshness",
             value: round_to(
-                clamp((-serp.days_since_newest_upload.max(0.0) / 45.0).exp(), 0.0, 1.0) * 100.0,
+                clamp(
+                    (-serp.days_since_newest_upload.max(0.0) / 45.0).exp(),
+                    0.0,
+                    1.0,
+                ) * 100.0,
                 2,
             ),
             weight: 15.0,

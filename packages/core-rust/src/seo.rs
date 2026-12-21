@@ -9,14 +9,48 @@ use crate::metrics::{clamp, engagement_rate, engagement_score, round_to};
 use crate::{grade, ScorePart, Tip};
 
 const POWER_WORDS: &[&str] = &[
-    "secret", "proven", "ultimate", "free", "fast", "easy", "best", "new", "how", "why", "stop",
-    "never", "instantly", "actually", "finally", "nobody", "mistake", "truth", "real", "complete",
-    "beginner", "expert", "cheap", "simple", "honest",
+    "secret",
+    "proven",
+    "ultimate",
+    "free",
+    "fast",
+    "easy",
+    "best",
+    "new",
+    "how",
+    "why",
+    "stop",
+    "never",
+    "instantly",
+    "actually",
+    "finally",
+    "nobody",
+    "mistake",
+    "truth",
+    "real",
+    "complete",
+    "beginner",
+    "expert",
+    "cheap",
+    "simple",
+    "honest",
 ];
 
 const CTA_WORDS: &[&str] = &[
-    "subscribe", "comment", "like", "follow", "download", "watch", "join", "share", "visit",
-    "grab", "get", "learn", "try", "start",
+    "subscribe",
+    "comment",
+    "like",
+    "follow",
+    "download",
+    "watch",
+    "join",
+    "share",
+    "visit",
+    "grab",
+    "get",
+    "learn",
+    "try",
+    "start",
 ];
 
 /// Everything the audit needs about one video.
@@ -260,9 +294,7 @@ pub fn tags_score(tags: &[String]) -> f64 {
     let has_single = cleaned
         .iter()
         .any(|t| t.split_whitespace().count() == 1 && char_len(t) >= 3);
-    let has_multi = cleaned
-        .iter()
-        .any(|t| t.split_whitespace().count() >= 3);
+    let has_multi = cleaned.iter().any(|t| t.split_whitespace().count() >= 3);
     let mix_pts = if n == 0 {
         0.0
     } else if has_single && has_multi {
@@ -481,9 +513,10 @@ mod tests {
         SeoInput {
             keyword: "rust gui".to_string(),
             title: "Rust GUI in 2026: 7 Proven Patterns Nobody Tells You".to_string(),
-            description: "0:00 Intro\n1:24 Layout\n4:10 State\n\nRust GUI deep dive with a complete \
+            description:
+                "0:00 Intro\n1:24 Layout\n4:10 State\n\nRust GUI deep dive with a complete \
                  walkthrough. Grab the starter repo: https://example.com/repo. Subscribe for more."
-                .to_string(),
+                    .to_string(),
             tags: vec![
                 "rust".into(),
                 "gui".into(),
