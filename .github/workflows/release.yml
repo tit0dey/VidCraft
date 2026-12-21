@@ -1,6 +1,6 @@
 name: Release
 
-# Tag-driven: `git tag v1.0.0 && git push origin v1.0.0` publishes the browser
+# Tag-driven: `git tag v1.1.0 && git push origin v1.0.0` publishes the browser
 # archives, native installers for Windows, macOS and Linux, and the Android APK
 # — all built from the same commit by the same scripts contributors run locally.
 on:

@@ -27,7 +27,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';
 
   /* ------------------------------------------------------------------ *
    * Generic JSON walking
@@ -695,6 +695,69 @@
     return items;
   }
 
+  /**
+   * Picks a channel avatar from a page: the Open Graph image is the current
+   * avatar on channel pages, and `channelMetadataRenderer.avatar` survives on
+   * older layouts.
+   */
+  function avatarFrom(html, initial) {
+    var og = metaContent(html, 'og:image');
+    if (og && /^https:\/\//.test(og)) {
+      return og;
+    }
+    var meta = initial ? findByKey(initial, 'channelMetadataRenderer') : null;
+    var thumbs = meta && meta.avatar && meta.avatar.thumbnails;
+    if (Array.isArray(thumbs) && thumbs.length > 0) {
+      return thumbs[thumbs.length - 1].url || '';
+    }
+    return '';
+  }
+
+  function channelRendererToItem(renderer) {
+    if (!renderer) {
+      return null;
+    }
+    var id = renderer.channelId || '';
+    var flat = flattenText(renderer, 40);
+    var subsMatch = flat.match(/([\d.,]+\s*[KMB]?)\s+subscribers?/i);
+    var videosMatch = flat.match(/([\d.,]+)\s+videos?/i);
+    var handleMatch = (textOf(renderer.subscriberCountText) + ' ' + flat).match(/@[\w.-]+/);
+    var thumbs = renderer.thumbnail && renderer.thumbnail.thumbnails;
+    var avatarUrl = Array.isArray(thumbs) && thumbs.length > 0 ? thumbs[thumbs.length - 1].url || '' : '';
+    var title = textOf(renderer.title) || '';
+    if (!id || !title) {
+      return null;
+    }
+    return {
+      channelId: id,
+      title: title.trim(),
+      handle: handleMatch ? handleMatch[0] : '',
+      description: textOf(renderer.descriptionSnippet) || '',
+      subscribers: subsMatch ? parseCount(subsMatch[1]) : 0,
+      videoCount: videosMatch ? parseCount(videosMatch[1]) : 0,
+      avatarUrl: avatarUrl,
+      source: 'channel-search'
+    };
+  }
+
+  /** Parses a channel-filtered search page into channel hits. */
+  function parseChannelSearch(html, options) {
+    var opts = options || {};
+    var initial = typeof html === 'string' ? extractYtInitialData(html) : html;
+    if (!initial) {
+      return [];
+    }
+    var out = [];
+    var renderers = collectByKey(initial, 'channelRenderer', opts.limit || 20);
+    for (var i = 0; i < renderers.length; i += 1) {
+      var item = channelRendererToItem(renderers[i]);
+      if (item && !out.some(function (seen) { return seen.channelId === item.channelId; })) {
+        out.push(item);
+      }
+    }
+    return out;
+  }
+
   /** Parses a channel `/videos` page: header stats plus up to 60 uploads. */
   function parseChannelPage(html, options) {
     var opts = options || {};
@@ -742,6 +805,7 @@
       handle: handleMatch ? handleMatch[0] : '',
       subscribers: subsMatch ? parseCount(subsMatch[1]) : 0,
       videoCount: videosMatch ? parseCount(videosMatch[1]) : 0,
+      avatarUrl: avatarFrom(typeof html === 'string' ? html : '', initial),
       videos: videos,
       source: 'channel'
     };
@@ -1097,6 +1161,8 @@
     parseWatchPage: parseWatchPage,
     parseSearchResults: parseSearchResults,
     parseChannelPage: parseChannelPage,
+    parseChannelSearch: parseChannelSearch,
+    avatarFrom: avatarFrom,
     parseShortsPage: parseShortsPage,
     parseCaptionTracks: parseCaptionTracks,
     parseJson3Transcript: parseJson3Transcript,

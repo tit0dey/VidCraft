@@ -77,6 +77,19 @@ Four tiers, probed in order, all optional:
 ### 5. Desktop and Android, same engine
 A Tauri v2 + Rust shell ships the identical JavaScript (mirrored by `scripts/vendor.mjs`) as Windows `.msi`/`.exe`, macOS `.dmg`, Linux `.AppImage`/`.deb` and an Android `.apk`. The Rust layer is deliberately tiny: an allowlisted HTTP bridge (so YouTube HTML is not blocked by CORS) and a save-file command. All scoring is the same code the extension runs.
 
+### 6. A mobile-first studio app, no key and no login
+The desktop/Android app is a five-tab studio that works like the paid apps, without the account:
+
+| Tab | What it does | Where the numbers come from |
+| --- | --- | --- |
+| **Home** | Connect any channel by `@handle`, name or URL, then a dashboard: avatar, subscribers, median views, best outlier, top VPH and the last 15 uploads with thumbnails — tap one to optimize it | The public channel page, fetched by Rust and parsed locally |
+| **Outliers** | Type a niche and get live breakout videos with channel size, views, VPH and `views ÷ channel median`, filtered by All / Long-form / Shorts, 2x / 5x / 10x, small channels (<50K) and sorted by Outlier or VPH | Real search results plus one channel page per hit to measure that channel's own median |
+| **Ideas** | 5–10 daily idea cards from your niche and its outliers, with Competition and Potential badges, Save / Dismiss and one-tap Title + Hook + Script | The outlier rows you just measured |
+| **Coach** | Ask a strategy question, or paste a YouTube URL for a viral breakdown: metrics, why it worked, five title rewrites, five-second hooks, a full script, description and tags | Your measurements + the pasted video's public watch page |
+| **Optimize** | Title / description / tags editor with a live 0–100 SEO ring, clickable keyword chips, copy-all-tags, transcript with chapters, YouTube mobile+desktop feed preview (dark/light), text-contrast check and a 100-point thumbnail audit | The 25/20/15/15/15/10 audit, the autocomplete endpoint and canvas pixel sampling |
+
+On a phone the navigation is a fixed five-tab bar with safe-area padding and no sideways scrolling at 360px; from 900px the same markup becomes a left rail. Engine diagnostics, the platform (`android · aarch64`) and the data-folder path live in Settings, not in the main flow. Every panel is unit-tested in `apps/app-tauri/test` — including a WCAG AA check of both themes and an assertion that the only DOM injection points are the two audited, escaped ones.
+
 ---
 
 ## Install
@@ -172,8 +185,9 @@ VidCraft/
 │   │   │   └── vendor/           mirrored packages — generated, do not edit
 │   │   └── test/             unit tests (node:test, no dependencies)
 │   └── app-tauri/            Tauri v2 desktop + Android shell
-│       ├── src/              same UI engine, sidebar layout
-│       └── src-tauri/        Rust bridge (allowlisted fetch, save file, 4 commands)
+│       ├── src/              five-tab mobile-first studio (studio-core.js + app.js)
+│       ├── src-tauri/        Rust bridge (allowlisted fetch, save file, 4 commands)
+│       └── test/             studio-core + UI contract tests (node:test)
 ├── packages/
 │   ├── core-rust/            SOURCE OF TRUTH for every formula (pure std, no deps)
 │   ├── yt-parser/            HTML/JSON extraction, parsing helpers
@@ -194,7 +208,7 @@ The dependency graph is one-directional: `core-rust` defines behaviour → `pack
 Node 20+ is the only requirement for the web side; Rust 1.77+ for the core.
 
 ```bash
-npm test                 # 131 unit tests across packages, extension and content script
+npm test                 # 177 unit tests across packages, extension and the app
 npm run check            # vendored copies, goldens, tests, extension + desktop validation
 npm run rust:check       # cargo fmt + clippy -D warnings + tests + golden parity
 npm run vendor           # re-mirror packages/* into both apps (after editing a package)

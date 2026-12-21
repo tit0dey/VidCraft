@@ -202,7 +202,7 @@ for (const [, id] of appJs.matchAll(/\$\('([a-zA-Z0-9_-]+)'\)/g)) {
   }
 }
 
-const wiredByClass = /querySelectorAll\('\.vc-nav-item'\)/.test(appJs);
+const wiredByClass = /querySelectorAll\('\.nav-item'\)/.test(appJs);
 for (const match of indexHtml.matchAll(/<(button|input|select|form|textarea)\b([^>]*)>/g)) {
   const tag = match[1];
   const attrs = match[2];

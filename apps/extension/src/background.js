@@ -359,7 +359,7 @@ if (typeof importScripts === 'function') {
         return { ok: true, cleared: keys.length };
       }
       case 'vc:ping': {
-        return { ok: true, version: '1.0.0', adapter: getStore().adapterKind };
+        return { ok: true, version: '1.1.0', adapter: getStore().adapterKind };
       }
       default:
         return { ok: false, error: 'unknown message type: ' + String(msg.type) };

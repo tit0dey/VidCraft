@@ -402,3 +402,72 @@ test('collectByKey walks deeply nested renderers', () => {
   assert.equal(yt.findByKey(tree, 'videoRenderer').videoId, '1');
   assert.equal(yt.findByKey(tree, 'missing'), null);
 });
+
+/* ------------------------------------------------------------------ *
+ * Channel search + avatar
+ * ------------------------------------------------------------------ */
+
+test('parseChannelSearch reads channel renderers with stats and avatars', () => {
+  const initial = {
+    contents: {
+      sectionListRenderer: {
+        contents: [
+          {
+            itemSectionRenderer: {
+              contents: [
+                {
+                  channelRenderer: {
+                    channelId: 'UCcraftlabs',
+                    title: { simpleText: 'Craft Labs' },
+                    subscriberCountText: { simpleText: '18.2K subscribers' },
+                    videoCountText: { simpleText: '124 videos' },
+                    thumbnail: { thumbnails: [{ url: 'https://yt3.googleusercontent.com/small.jpg' }, { url: 'https://yt3.googleusercontent.com/large.jpg' }] },
+                    descriptionSnippet: { runs: [{ text: 'Builds things weekly' }] }
+                  }
+                },
+                {
+                  channelRenderer: {
+                    channelId: 'UCcraftlabs',
+                    title: { simpleText: 'Duplicate' }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  };
+  const hits = yt.parseChannelSearch(`<script>var ytInitialData = ${JSON.stringify(initial)};</script>`);
+  assert.equal(hits.length, 1, 'duplicate channel ids collapse');
+  assert.equal(hits[0].channelId, 'UCcraftlabs');
+  assert.equal(hits[0].title, 'Craft Labs');
+  assert.equal(hits[0].subscribers, 18200);
+  assert.equal(hits[0].videoCount, 124);
+  assert.equal(hits[0].avatarUrl, 'https://yt3.googleusercontent.com/large.jpg');
+  assert.equal(hits[0].description, 'Builds things weekly');
+  assert.equal(hits[0].source, 'channel-search');
+  assert.deepEqual(yt.parseChannelSearch('<html></html>'), []);
+});
+
+test('parseChannelSearch drops renderers without an id or title', () => {
+  const initial = { contents: [{ channelRenderer: { channelId: '', title: { simpleText: 'x' } } }, { channelRenderer: { channelId: 'UC1' } }] };
+  assert.deepEqual(yt.parseChannelSearch(`<script>var ytInitialData = ${JSON.stringify(initial)};</script>`), []);
+});
+
+test('avatarFrom prefers the Open Graph image and falls back to channel metadata', () => {
+  const html = '<meta property="og:image" content="https://yt3.googleusercontent.com/og.jpg">';
+  assert.equal(yt.avatarFrom(html, null), 'https://yt3.googleusercontent.com/og.jpg');
+
+  const initial = { metadata: { channelMetadataRenderer: { avatar: { thumbnails: [{ url: 'https://yt3.googleusercontent.com/a.jpg' }] } } } };
+  assert.equal(yt.avatarFrom('<html></html>', initial), 'https://yt3.googleusercontent.com/a.jpg');
+  assert.equal(yt.avatarFrom('<html></html>', null), '');
+  assert.equal(yt.avatarFrom('<meta property="og:image" content="not-a-url">', null), '');
+});
+
+test('parseChannelPage exposes the avatar', () => {
+  const initial = { header: { pageHeaderRenderer: { content: { pageHeaderViewModel: { title: { dynamicTextViewModel: { text: { content: 'Craft Labs' } } } } } } } };
+  const html = `<meta property="og:image" content="https://yt3.googleusercontent.com/chan.jpg"><script>var ytInitialData = ${JSON.stringify(initial)};</script>`;
+  const channel = yt.parseChannelPage(html, { channelId: 'UC1' });
+  assert.equal(channel.avatarUrl, 'https://yt3.googleusercontent.com/chan.jpg');
+});

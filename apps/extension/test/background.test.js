@@ -121,7 +121,7 @@ test('service worker boots and answers a ping', async () => {
   const { api } = loadWorker();
   const pong = await api.handleMessage({ type: 'vc:ping' });
   assert.equal(pong.ok, true);
-  assert.equal(pong.version, '1.0.0');
+  assert.equal(pong.version, '1.1.0');
   assert.equal(pong.adapter, 'memory', 'falls back to memory when IndexedDB is absent');
 });
 

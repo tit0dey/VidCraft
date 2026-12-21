@@ -4,7 +4,7 @@
 reporting, no remote configuration, no advertising identifier and no server
 component. The project has no backend to send data to.
 
-Last updated: 2026-12-21 · applies to v1.0.0 of the browser extension and the
+Last updated: 2026-12-21 · applies to v1.1.0 of the browser extension and the
 desktop/Android app.
 
 ## What leaves your device

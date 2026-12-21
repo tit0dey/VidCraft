@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "VidCraft",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "identifier": "io.github.tit0dey.vidcraft",
   "build": {
     "frontendDist": "../src",
@@ -15,10 +15,10 @@
       {
         "label": "main",
         "title": "VidCraft — local-first YouTube studio",
-        "width": 1240,
-        "height": 840,
-        "minWidth": 940,
-        "minHeight": 620,
+        "width": 460,
+        "height": 900,
+        "minWidth": 360,
+        "minHeight": 540,
         "resizable": true,
         "center": true,
         "theme": "Dark"

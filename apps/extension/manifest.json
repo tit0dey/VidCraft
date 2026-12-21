@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "VidCraft — local-first YouTube studio",
   "short_name": "VidCraft",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Outlier X-Ray, keyword opportunity, SEO + thumbnail audits and on-device coaching. No API keys, no accounts, no telemetry.",
   "author": "VidCraft Contributors",
   "homepage_url": "https://github.com/tit0dey/VidCraft",
