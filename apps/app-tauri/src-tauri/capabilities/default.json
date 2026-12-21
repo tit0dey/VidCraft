@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Minimal capability set for the VidCraft studio window: core window/webview APIs only. Every network and filesystem call goes through the explicit Rust commands in src/lib.rs.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

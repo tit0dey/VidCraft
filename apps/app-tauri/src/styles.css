@@ -1,0 +1,195 @@
+/*
+ * Desktop shell layout. Colours, radii and components come from the shared
+ * `vendor/theme.css`; this file only arranges the sidebar + content frame.
+ */
+
+body.vc-app {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  min-height: 100vh;
+  background:
+    radial-gradient(900px 480px at 12% -8%, rgba(34, 211, 238, 0.12), transparent 62%),
+    radial-gradient(760px 420px at 96% 0%, rgba(168, 85, 247, 0.14), transparent 58%),
+    var(--vc-bg);
+  color: var(--vc-text);
+}
+
+.vc-app__sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px 14px;
+  border-right: 1px solid var(--vc-border);
+  background: rgba(8, 12, 22, 0.55);
+}
+
+.vc-app__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 6px;
+}
+
+.vc-app__brand strong {
+  display: block;
+  font-size: 16px;
+  letter-spacing: -0.3px;
+}
+
+.vc-app__brand span {
+  font-size: 11px;
+}
+
+.vc-app__nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vc-nav-item {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--vc-text-muted);
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 9px 12px;
+  border-radius: var(--vc-radius-sm);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.vc-nav-item:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--vc-text);
+}
+
+.vc-nav-item.is-active {
+  background: linear-gradient(90deg, rgba(34, 211, 238, 0.16), rgba(168, 85, 247, 0.12));
+  border-color: rgba(34, 211, 238, 0.35);
+  color: var(--vc-text);
+}
+
+.vc-app__sidebar-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 6px;
+  font-size: 10px;
+  word-break: break-all;
+}
+
+.vc-app__main {
+  min-width: 0;
+  padding: 22px 26px 34px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.vc-app__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--vc-border);
+}
+
+.vc-app__title {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: -0.4px;
+}
+
+.vc-app__subtitle {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--vc-text-muted);
+}
+
+.vc-app__section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.vc-app .vc-table td,
+.vc-app .vc-table th {
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.vc-scroll--tall {
+  max-height: 46vh;
+}
+
+.vc-app .vc-card {
+  padding: 14px 16px;
+}
+
+.vc-app .vc-grid--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 1080px) {
+  body.vc-app {
+    grid-template-columns: 190px minmax(0, 1fr);
+  }
+
+  .vc-app .vc-grid--4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.vc-thumb-drop {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 150px;
+  padding: 12px;
+  border: 1px dashed var(--vc-border-strong);
+  border-radius: var(--vc-radius);
+  background: var(--vc-bg-inset);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vc-text-muted);
+  text-align: center;
+}
+
+.vc-thumb-drop:hover {
+  border-color: var(--vc-accent);
+  color: var(--vc-text);
+}
+
+.vc-thumb-drop img {
+  max-width: 100%;
+  max-height: 110px;
+  border-radius: var(--vc-radius-sm);
+  border: 1px solid var(--vc-border);
+}
+
+.vc-model-output {
+  border: 1px solid var(--vc-border);
+  border-radius: var(--vc-radius-sm);
+  background: var(--vc-bg-inset);
+  padding: 12px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.vc-model-output__text {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: var(--vc-mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+}

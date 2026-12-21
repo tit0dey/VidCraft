@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "VidCraft",
+  "version": "1.0.0",
+  "identifier": "io.github.tit0dey.vidcraft",
+  "build": {
+    "frontendDist": "../src",
+    "devUrl": null,
+    "beforeDevCommand": null,
+    "beforeBuildCommand": null
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "VidCraft — local-first YouTube studio",
+        "width": 1240,
+        "height": 840,
+        "minWidth": 940,
+        "minHeight": 620,
+        "resizable": true,
+        "center": true,
+        "theme": "Dark"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: blob: https://i.ytimg.com https://yt3.googleusercontent.com; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["msi", "nsis", "dmg", "appimage", "deb"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "category": "Productivity",
+    "shortDescription": "Local-first YouTube growth studio",
+    "longDescription": "VidCraft computes outlier multipliers, keyword opportunity, a 100-point SEO audit, thumbnail legibility and coaching plans entirely on your machine. No API keys, no accounts, no telemetry.",
+    "copyright": "Copyright 2026 VidCraft Contributors",
+    "publisher": "VidCraft Contributors",
+    "license": "MIT"
+  }
+}

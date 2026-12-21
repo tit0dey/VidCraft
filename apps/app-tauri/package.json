@@ -1,0 +1,14 @@
+{
+  "name": "@vidcraft/app-tauri",
+  "private": true,
+  "version": "1.0.0",
+  "description": "VidCraft desktop and Android shell (Tauri v2 + Rust).",
+  "license": "MIT",
+  "scripts": {
+    "dev": "cargo tauri dev",
+    "build": "cargo tauri build",
+    "android": "cargo tauri android build --apk",
+    "icons": "node ../../scripts/gen-icons.mjs",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml"
+  }
+}
