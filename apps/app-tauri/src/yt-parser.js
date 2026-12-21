@@ -61,6 +61,43 @@
     return yt.parseSearchResults(html, options);
   }
 
+  /** Searches YouTube's channel tab for a name and returns channel hits. */
+  async function searchChannels(query, options) {
+    var term = String(query || '').trim();
+    if (!term) {
+      return [];
+    }
+    // `sp=EgIQAg%3D%3D` is YouTube's own "type: channel" search filter.
+    var url = ORIGIN + '/results?search_query=' + encodeURIComponent(term) + '&sp=EgIQAg%253D%253D';
+    var html = await fetchHtml(url, options);
+    var channels = yt.parseChannelSearch(html, options);
+    if (channels.length > 0) {
+      return channels;
+    }
+    // Older/leaner pages drop the channel filter; fall back to the channel of
+    // the top video result, which is what the user meant anyway.
+    var videos = yt.parseSearchResults(html, options);
+    var seen = Object.create(null);
+    var fallback = [];
+    for (var i = 0; i < videos.length; i += 1) {
+      var channel = videos[i].channel || {};
+      if (!channel.id || seen[channel.id]) {
+        continue;
+      }
+      seen[channel.id] = true;
+      fallback.push({
+        channelId: channel.id,
+        title: channel.name || channel.id,
+        handle: channel.handle || '',
+        subscribers: Number(channel.subscribers) || 0,
+        videoCount: 0,
+        avatarUrl: videos[i].channelAvatarUrl || '',
+        source: 'channel-search-fallback'
+      });
+    }
+    return fallback;
+  }
+
   async function readChannelPage(handleOrUrl, options) {
     var target = String(handleOrUrl || '');
     if (!/^https?:\/\//.test(target)) {
@@ -71,6 +108,54 @@
     }
     var html = await fetchHtml(target, options);
     return yt.parseChannelPage(html, options);
+  }
+
+  /**
+   * Reads the caption track of a video and returns timed segments.
+   * Returns `{ language, segments, text, source }`; a video without captions
+   * resolves to an empty segment list rather than an error, because most music
+   * and live uploads simply have none.
+   */
+  async function readTranscript(urlOrId, options) {
+    var opts = options || {};
+    var id = yt.resolveVideoId(urlOrId) || String(urlOrId || '').trim();
+    if (!id) {
+      throw new Error('a video id or URL is required for a transcript');
+    }
+    var html = await fetchHtml(ORIGIN + '/watch?v=' + id, opts);
+    var player = yt.extractPlayerResponse(html);
+    var tracks = yt.parseCaptionTracks(player);
+    if (tracks.length === 0) {
+      return { videoId: id, language: '', segments: [], text: '', source: 'none' };
+    }
+    var preferred =
+      tracks.filter(function (track) { return /^(en|en-US|en-GB)/i.test(track.languageCode || ''); })[0] || tracks[0];
+    var captionUrl = yt.withJson3(preferred.baseUrl || '');
+    var payload = await fetchHtml(captionUrl, opts);
+    var segments = [];
+    try {
+      segments = yt.parseJson3Transcript(payload);
+    } catch (error) {
+      segments = [];
+    }
+    if (segments.length === 0) {
+      try {
+        segments = yt.parseXmlTranscript(payload);
+      } catch (error) {
+        segments = [];
+      }
+    }
+    return {
+      videoId: id,
+      language: preferred.languageCode || '',
+      segments: segments,
+      text: segments
+        .map(function (segment) { return segment.text; })
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim(),
+      source: 'captions'
+    };
   }
 
   /* ------------------------------------------------------------------ *
@@ -443,6 +528,8 @@
     readWatchPage: readWatchPage,
     readSearchPage: readSearchPage,
     readChannelPage: readChannelPage,
+    searchChannels: searchChannels,
+    readTranscript: readTranscript,
     readStudioTable: readStudioTable,
     textOfElement: textOfElement,
     thumbnailStatsFromPixels: thumbnailStatsFromPixels,

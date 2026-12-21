@@ -72,7 +72,13 @@ markup, and that module escapes its own inputs.
 
 ### 5. `apps/app-tauri` — the native client
 The webview loads the same `scoring.js`, `yt-parser.js`, `local-db.js`,
-`ai-local.js` and vendored packages, with a sidebar layout instead of a popup.
+`ai-local.js` and vendored packages, then renders a five-tab, mobile-first
+studio (`app.js`) on top of pure logic in `studio-core.js` — input
+normalisation, outlier filtering/ranking, idea cards, scripts, SEO snapshots,
+transcript formatting and the feed-preview markup. Keeping that layer DOM-free
+is what lets `apps/app-tauri/test` verify the app's behaviour with plain
+`node --test`.
+
 Two differences require Rust:
 
 1. **CORS.** A `tauri://localhost` origin cannot fetch `youtube.com` HTML.

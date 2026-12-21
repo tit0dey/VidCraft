@@ -90,17 +90,27 @@ art can never drift from its source.
 
 1. `npm run check && npm run rust:check` — everything green locally.
 2. Merge to `main` with CI green on the PR.
-3. `git tag v1.0.0 && git push origin v1.0.0`.
+3. `git tag v1.1.0 && git push origin v1.1.0`.
 4. `.github/workflows/release.yml` publishes the browser archives, builds the
    three desktop installers through `tauri-action`, and builds + signs the
    Android APK.
 5. Verify the release assets (9+ files, including `VidCraft-<version>-arm64.apk`), then announce.
 
+## Verifying the app without a GUI
+
+Three layers, none of which need a browser or a device:
+
+| Command | What it proves |
+| --- | --- |
+| `node scripts/run-tests.mjs` | `studio-core.test.js` (channel input, outlier maths, ideas, scripts, SEO snapshots, transcripts, escaping), `ui-contract.test.js` (tab bar, safe areas, WCAG AA contrast of both themes, overflow guards, the two audited `innerHTML` sinks) and `app-flow.test.js`, which runs the real `app.js` against a minimal DOM and a stubbed bridge: connect → scan → ideas → coach → optimize → settings |
+| `node scripts/validate-app.mjs` | the four Rust commands, the four bridge calls, every element id, every nav section and the CSP |
+| `cargo test -p vidcraft -- --ignored live_bridge` | a real HTTPS fetch performed by `reqwest` inside the Rust process — there is no page origin, so no CORS preflight can block it. Ignored in CI because it needs network access |
+
 ## Continuous integration
 
 | Workflow | Trigger | Jobs |
 | --- | --- | --- |
-| `ci.yml` | every push and PR | `rust` (fmt, clippy, tests, docs), `web` (vendor, goldens, icons, tests, validators, archives), `shell` (Tauri crate: `cargo test` + config/CSP/icon validation through `tauri-build`), `wasm` (core for `wasm32-unknown-unknown`), `format` (opt-in `[fmt]` auto-commit) |
+| `ci.yml` | every push and PR | `rust` (fmt, clippy, tests, docs), `web` (vendor, goldens, icons, 193 tests, validators, archives), `shell` (Tauri crate: `cargo test` + config/CSP/icon validation through `tauri-build`), `wasm` (core for `wasm32-unknown-unknown`), `format` (opt-in `[fmt]` auto-commit) |
 | `release.yml` | tag `v*` | extension archives, desktop matrix via `tauri-action`, Android APK via the SDK/NDK job |
 
 CI never installs npm dependencies, because there are none.

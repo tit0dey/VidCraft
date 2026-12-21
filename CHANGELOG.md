@@ -4,6 +4,49 @@ All notable changes to VidCraft are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] — 2026-12-21
+
+The desktop/Android app was rebuilt from scratch as a real, mobile-first studio:
+five tabs, live channel and niche data, no API keys, no accounts, no login wall.
+
+### Added
+
+**App (Tauri v2 — Android APK, Windows, macOS, Linux)**
+- **Home:** connect any channel by `@handle`, name or URL (channel search when it
+  is a name), then a dashboard with avatar, subscribers, video count, median
+  views, best outlier, top VPH and the last 15 uploads — tap one to optimize it.
+- **Outliers:** live niche search with real thumbnails, channel size, views, VPH
+  and `views ÷ channel median`; working chips for All / Long-form / Shorts,
+  2x+ / 5x+ / 10x+, Small Breakout Channels (<50K) and Outlier / VPH sorting.
+- **Ideas:** 5–10 daily idea cards with Competition and Potential badges, Save,
+  Dismiss and one-tap Title + Hook + Script.
+- **Coach:** measurement-driven chat (topic length, CTR-side weaknesses, next
+  upload, titles) plus a pasted-URL viral breakdown with metrics, why it worked,
+  five title rewrites, five-second hooks, a full script, description and tags.
+- **Optimize:** live 0–100 SEO ring, clickable keyword chips, copy-all-tags,
+  transcript viewer with chapters, YouTube mobile/desktop feed preview in dark
+  and light, overlay-text contrast check and the 100-point thumbnail audit.
+- **Mobile-first shell:** fixed five-tab bottom bar with safe-area padding below
+  900px, left rail above it, no horizontal scrolling at 360–412px, WCAG AA in
+  both themes; engine, platform and data-folder diagnostics moved to Settings.
+- `apps/app-tauri/src/studio-core.js`: every DOM-free piece of app logic, so the
+  app is testable with plain `node --test`.
+- `parseChannelSearch`, `avatarFrom` and `channelRendererToItem` in
+  `packages/yt-parser`; `searchChannels()` and `readTranscript()` in the
+  extraction layer.
+
+### Changed
+- Version bumped to 1.1.0 across the workspace, manifests, Cargo crates and the
+  `VidCraft/1.1` user agent.
+- The desktop window now opens at a phone-sized 460×900 (minimum 360×540) so the
+  mobile-first layout is the default and the rail appears when you widen it.
+
+### Verified
+- `npm test` → 177 tests (25 studio-core, 17 UI contract, 4 new parser cases).
+- `npm run check` → vendored copies, goldens, extension and app validators green.
+- `validate-app` now checks 4 Rust commands, 4 bridge calls, 82 element ids and
+  6 sections.
+
 ## [1.0.0] — 2026-12-21
 
 The first public release: a complete, free, local-first YouTube growth studio.
@@ -56,4 +99,5 @@ The first public release: a complete, free, local-first YouTube growth studio.
 - No API keys, no accounts, no telemetry, no backend.
 - MIT licensed, © 2026 VidCraft Contributors.
 
+[1.1.0]: https://github.com/tit0dey/VidCraft/releases/tag/v1.1.0
 [1.0.0]: https://github.com/tit0dey/VidCraft/releases/tag/v1.0.0

@@ -1,6 +1,6 @@
 [package]
 name = "vidcraft"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 license = "MIT"
 description = "VidCraft desktop shell: a local-first YouTube growth studio"
@@ -20,6 +20,11 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip"] }
+
+[dev-dependencies]
+# Only used by the ignored live-bridge test, which performs a real HTTPS fetch
+# to prove the request happens in Rust (no browser origin, no CORS preflight).
+tokio = { version = "1", features = ["rt", "macros"] }
 
 [features]
 # Enabled by `tauri build`; keeps the dev server assets out of release bundles.

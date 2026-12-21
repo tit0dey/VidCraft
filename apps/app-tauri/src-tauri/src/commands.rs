@@ -19,7 +19,7 @@ const MAX_TEXT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_IMAGE_BYTES: usize = 6 * 1024 * 1024;
 /// Identifies VidCraft honestly; note that YouTube serves the mobile page to
 /// unknown agents, which the parser handles.
-const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 VidCraft/1.0";
+const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 VidCraft/1.1";
 
 const HTML_HOSTS: [&str; 3] = ["www.youtube.com", "m.youtube.com", "studio.youtube.com"];
 const SUGGEST_HOST: &str = "suggestqueries.google.com";
@@ -276,6 +276,31 @@ pub fn vc_app_info(app: tauri::AppHandle) -> AppInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Live bridge check: the request runs inside the Rust process with reqwest,
+    /// so there is no page origin and therefore no CORS preflight. Ignored by
+    /// default because it needs network access.
+    ///
+    /// Run it with `cargo test -p vidcraft -- --ignored live_bridge`.
+    #[tokio::test]
+    #[ignore = "requires network access"]
+    async fn live_bridge_fetches_youtube_without_cors() {
+        let result = vc_http(
+            "https://www.youtube.com/@mkbhd/videos".to_string(),
+            Some("GET".to_string()),
+            None,
+            Some("en-US,en;q=0.9".to_string()),
+        )
+        .await
+        .expect("the bridge must fetch the page without a browser origin");
+
+        assert_eq!(result.status, 200);
+        assert!(
+            result.body.contains("ytInitialData"),
+            "channel pages must carry ytInitialData for the parser"
+        );
+        assert!(result.content_type.contains("text/html"));
+    }
 
     #[test]
     fn split_url_handles_ports_and_ipv6() {

@@ -1,269 +1,407 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
     <title>VidCraft — local-first YouTube studio</title>
-    <link rel="stylesheet" href="vendor/theme.css" />
     <link rel="stylesheet" href="styles.css" />
   </head>
-  <body class="vc-root vc-app">
-    <aside class="vc-app__sidebar">
-      <div class="vc-app__brand">
-        <svg viewBox="0 0 512 512" width="28" height="28" aria-hidden="true">
-          <defs>
-            <linearGradient id="vc-sidebar-mark" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#22d3ee" />
-              <stop offset="1" stop-color="#a855f7" />
-            </linearGradient>
-          </defs>
-          <rect width="512" height="512" rx="112" fill="url(#vc-sidebar-mark)" />
-          <path d="M195 148 L195 364 L374 256 Z" fill="#ffffff" />
-        </svg>
-        <div>
-          <strong>VidCraft</strong>
-          <span class="vc-faint vc-mono" id="app-version">v1.0.0</span>
-        </div>
-      </div>
+  <body class="app" data-theme="dark">
+    <a class="skip-link" href="#app-main">Skip to content</a>
 
-      <nav class="vc-app__nav" aria-label="Sections">
-        <button class="vc-nav-item is-active" type="button" data-section="overview">Overview</button>
-        <button class="vc-nav-item" type="button" data-section="keywords">Keyword Lab</button>
-        <button class="vc-nav-item" type="button" data-section="xray">Video X-Ray</button>
-        <button class="vc-nav-item" type="button" data-section="thumbnails">Thumbnails</button>
-        <button class="vc-nav-item" type="button" data-section="competitors">Competitors</button>
-        <button class="vc-nav-item" type="button" data-section="coach">Coach</button>
-        <button class="vc-nav-item" type="button" data-section="data">Data &amp; AI</button>
+    <div class="app-shell">
+      <!-- One nav element: fixed 5-tab bar on phones, left rail on desktop. -->
+      <nav class="app-nav" aria-label="Sections">
+        <div class="nav-brand">
+          <svg class="nav-brand__mark" viewBox="0 0 512 512" aria-hidden="true">
+            <defs>
+              <linearGradient id="vc-brand-gradient" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#22d3ee" />
+                <stop offset="1" stop-color="#a855f7" />
+              </linearGradient>
+            </defs>
+            <rect width="512" height="512" rx="112" fill="url(#vc-brand-gradient)" />
+            <path d="M195 148 L195 364 L374 256 Z" fill="#ffffff" />
+          </svg>
+          <span class="nav-brand__text">
+            <strong>VidCraft</strong>
+            <small>local · no keys</small>
+          </span>
+        </div>
+
+        <button class="nav-item is-active" type="button" data-section="home" aria-current="page">
+          <svg class="nav-item__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 11.4 12 4l8 7.4" />
+            <path d="M6.4 10.2V20h11.2v-9.8" />
+            <path d="M10 20v-4.4h4V20" />
+          </svg>
+          <span class="nav-item__label">Home</span>
+        </button>
+
+        <button class="nav-item" type="button" data-section="outliers">
+          <svg class="nav-item__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 16.5 9 11l3.5 3.4L20 6" />
+            <path d="M14.6 6H20v5.4" />
+            <path d="M4 20h16" />
+          </svg>
+          <span class="nav-item__label">Outliers</span>
+        </button>
+
+        <button class="nav-item" type="button" data-section="ideas">
+          <svg class="nav-item__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 18h6" />
+            <path d="M10 21h4" />
+            <path d="M12 3a6 6 0 0 0-3.6 10.8c.5.4.8 1 .8 1.7v.5h5.6v-.5c0-.7.3-1.3.8-1.7A6 6 0 0 0 12 3Z" />
+          </svg>
+          <span class="nav-item__label">Ideas</span>
+        </button>
+
+        <button class="nav-item" type="button" data-section="coach">
+          <svg class="nav-item__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 12.5c0 3.6-3.6 6.5-8 6.5a9.6 9.6 0 0 1-2.6-.3L5 21l1.1-3.4A6.3 6.3 0 0 1 4 12.5C4 8.9 7.6 6 12 6s8 2.9 8 6.5Z" />
+            <path d="M9.4 12.4h.01M12 12.4h.01M14.6 12.4h.01" />
+          </svg>
+          <span class="nav-item__label">Coach</span>
+        </button>
+
+        <button class="nav-item" type="button" data-section="optimize">
+          <svg class="nav-item__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 20v-6M5 10V4M12 20v-9M12 7V4M19 20v-4M19 12V4" />
+            <path d="M2.6 14h4.8M9.6 7h4.8M16.6 16h4.8" />
+          </svg>
+          <span class="nav-item__label">Optimize</span>
+        </button>
+
+        <div class="nav-foot">
+          <p class="nav-foot__line">No accounts. No API keys. No telemetry.</p>
+          <button class="nav-foot__btn" type="button" id="btn-rail-settings" data-section="settings">
+            Settings &amp; data
+          </button>
+        </div>
       </nav>
 
-      <div class="vc-app__sidebar-foot">
-        <span class="vc-badge" id="engine-badge">detecting…</span>
-        <span class="vc-faint vc-mono" id="app-storage">local database</span>
+      <div class="app-body">
+        <header class="app-header">
+          <div class="app-header__titles">
+            <h1 class="app-header__title" id="page-title">Home</h1>
+            <p class="app-header__subtitle" id="page-subtitle">Your channel, measured — not estimated.</p>
+          </div>
+          <div class="app-header__actions">
+            <span class="pill" id="engine-chip">local engine</span>
+            <button
+              class="icon-btn"
+              type="button"
+              id="btn-settings"
+              data-section="settings"
+              aria-label="Settings and data"
+              title="Settings and data"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="3.2" />
+                <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0 1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 2.9 15a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.4-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 4.1a2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9 2 2 0 1 1 0 4Z" />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <main class="app-main" id="app-main">
+          <!-- ---------------------------------------------------------- Home -->
+          <section class="view" id="section-home" aria-labelledby="page-title">
+            <div class="card onboarding" id="home-onboarding">
+              <div class="card__head">
+                <h2 class="card__title">Connect your channel</h2>
+                <span class="pill pill--soft">step 1</span>
+              </div>
+              <p class="muted">
+                Search any channel by <strong>@handle</strong>, name or link. VidCraft fetches YouTube's own public
+                pages from this device — no API key, no sign-in, no proxy.
+              </p>
+              <form class="field-row" id="connect-form" autocomplete="off">
+                <label class="sr-only" for="channel-input">Channel handle, name or URL</label>
+                <input
+                  class="input"
+                  id="channel-input"
+                  name="channel"
+                  type="search"
+                  inputmode="search"
+                  enterkeyhint="search"
+                  placeholder="@mkbhd · MrBeast · channel URL"
+                />
+                <button class="btn btn--primary" id="btn-connect" type="submit">Connect</button>
+              </form>
+              <div class="hits" id="channel-hits"></div>
+              <p class="status" id="home-status" role="status" aria-live="polite"></p>
+            </div>
+
+            <div class="home-dashboard" id="home-dashboard" hidden></div>
+          </section>
+
+          <!-- ------------------------------------------------------ Outliers -->
+          <section class="view" id="section-outliers" hidden>
+            <div class="card">
+              <div class="card__head">
+                <h2 class="card__title">Outlier X-Ray</h2>
+                <span class="pill pill--soft">live search</span>
+              </div>
+              <p class="muted">
+                Type any niche. VidCraft reads the real search results, measures each channel's median views and
+                scores every video against it.
+              </p>
+              <form class="field-row" id="scan-form" autocomplete="off">
+                <label class="sr-only" for="niche-input">Niche or topic</label>
+                <input
+                  class="input"
+                  id="niche-input"
+                  name="niche"
+                  type="search"
+                  inputmode="search"
+                  enterkeyhint="search"
+                  placeholder="minecraft · ai tools · home gym"
+                />
+                <button class="btn btn--primary" id="btn-scan" type="submit">Find outliers</button>
+              </form>
+              <div class="chip-row" id="outlier-filters"></div>
+              <div class="summary" id="outlier-summary"></div>
+              <p class="status" id="outlier-status" role="status" aria-live="polite"></p>
+            </div>
+            <div class="feed" id="outlier-list"></div>
+          </section>
+
+          <!-- --------------------------------------------------------- Ideas -->
+          <section class="view" id="section-ideas" hidden>
+            <div class="card">
+              <div class="card__head">
+                <h2 class="card__title">Today's idea queue</h2>
+                <button class="btn btn--ghost btn--sm" id="btn-refresh-ideas" type="button">Rebuild</button>
+              </div>
+              <p class="muted" id="ideas-status" role="status" aria-live="polite">
+                Built from your channel and the outliers you scanned.
+              </p>
+            </div>
+            <div class="ideas" id="ideas-list"></div>
+            <div class="card plan" id="idea-plan" hidden></div>
+          </section>
+
+          <!-- --------------------------------------------------------- Coach -->
+          <section class="view" id="section-coach" hidden>
+            <div class="card">
+              <div class="card__head">
+                <h2 class="card__title">Coach</h2>
+                <span class="pill pill--soft" id="coach-tier">on-device</span>
+              </div>
+              <form class="field-row" id="coach-form" autocomplete="off">
+                <label class="sr-only" for="coach-input">Ask the coach</label>
+                <input
+                  class="input"
+                  id="coach-input"
+                  name="question"
+                  type="text"
+                  enterkeyhint="send"
+                  placeholder="Why did my last upload underperform?"
+                />
+                <button class="btn btn--primary" id="btn-coach-send" type="submit">Ask</button>
+              </form>
+              <form class="field-row" id="breakdown-form" autocomplete="off">
+                <label class="sr-only" for="coach-url">YouTube video URL</label>
+                <input
+                  class="input"
+                  id="coach-url"
+                  name="video"
+                  type="url"
+                  inputmode="url"
+                  enterkeyhint="go"
+                  placeholder="Paste a video URL for a viral breakdown"
+                />
+                <button class="btn" id="btn-breakdown" type="submit">Break down</button>
+              </form>
+              <div class="chip-row" id="coach-suggestions"></div>
+              <p class="status" id="coach-status" role="status" aria-live="polite"></p>
+            </div>
+            <div class="chat" id="coach-log" aria-live="polite"></div>
+          </section>
+
+          <!-- ------------------------------------------------------ Optimize -->
+          <section class="view" id="section-optimize" hidden>
+            <div class="card">
+              <div class="card__head">
+                <h2 class="card__title">Optimize a video</h2>
+                <span class="pill pill--soft">SEO + feed preview</span>
+              </div>
+              <form class="field-row" id="optimize-form" autocomplete="off">
+                <label class="sr-only" for="optimize-url">Video URL or ID</label>
+                <input
+                  class="input"
+                  id="optimize-url"
+                  name="video"
+                  type="text"
+                  enterkeyhint="go"
+                  placeholder="Video URL or ID"
+                />
+                <button class="btn btn--primary" id="btn-load-video" type="submit">Load</button>
+              </form>
+              <label class="field" for="optimize-picker">
+                <span class="field__label">Or pick one of your uploads</span>
+                <select class="input" id="optimize-picker"></select>
+              </label>
+              <p class="status" id="optimize-status" role="status" aria-live="polite"></p>
+            </div>
+
+            <div class="workspace" id="optimize-workspace" hidden>
+              <div class="card editor">
+                <div class="ring-row">
+                  <div class="ring" id="opt-ring"></div>
+                  <div class="ring-row__text">
+                    <strong id="opt-score-label">0 / 100</strong>
+                    <p class="muted" id="opt-next-tip">Start typing to see the live audit.</p>
+                  </div>
+                </div>
+
+                <label class="field" for="opt-title">
+                  <span class="field__label">Title <em class="field__hint" id="opt-title-count">0/100</em></span>
+                  <input class="input" id="opt-title" type="text" maxlength="100" placeholder="Your video title" />
+                </label>
+
+                <label class="field" for="opt-description">
+                  <span class="field__label">Description</span>
+                  <textarea
+                    class="input input--area"
+                    id="opt-description"
+                    rows="7"
+                    maxlength="5000"
+                    placeholder="What the video delivers, chapters, links…"
+                  ></textarea>
+                </label>
+
+                <label class="field" for="opt-tags">
+                  <span class="field__label">Tags</span>
+                  <input class="input" id="opt-tags" type="text" placeholder="comma, separated, tags" />
+                </label>
+
+                <div class="row-between">
+                  <span class="muted" id="opt-tag-count">0 tags</span>
+                  <button class="btn btn--sm" id="btn-copy-tags" type="button">Copy all tags</button>
+                </div>
+
+                <div class="chip-row" id="keyword-chips"></div>
+                <div class="parts" id="opt-parts"></div>
+                <ul class="tips" id="opt-tips"></ul>
+              </div>
+
+              <div class="card">
+                <h3 class="card__title">Feed preview</h3>
+                <div class="seg" id="feed-mode" role="group" aria-label="Preview device">
+                  <button class="seg__btn is-active" type="button" data-mode="mobile">Mobile</button>
+                  <button class="seg__btn" type="button" data-mode="desktop">Desktop</button>
+                </div>
+                <div class="seg" id="feed-theme" role="group" aria-label="Preview theme">
+                  <button class="seg__btn is-active" type="button" data-theme="dark">Dark</button>
+                  <button class="seg__btn" type="button" data-theme="light">Light</button>
+                </div>
+                <div class="preview-stage" id="feed-preview"></div>
+
+                <label class="field" for="thumb-text">
+                  <span class="field__label">Overlay text</span>
+                  <input class="input" id="thumb-text" type="text" maxlength="40" placeholder="3 WORDS MAX" />
+                </label>
+                <label class="field" for="thumb-color">
+                  <span class="field__label">Text colour</span>
+                  <input class="input input--color" id="thumb-color" type="color" value="#ffffff" />
+                </label>
+                <p class="status" id="contrast-status" role="status" aria-live="polite"></p>
+
+                <button class="btn btn--sm btn--block" id="btn-thumb-audit" type="button">
+                  Audit thumbnail (100 pts)
+                </button>
+                <div class="parts" id="thumb-audit"></div>
+              </div>
+
+              <div class="card">
+                <div class="card__head">
+                  <h3 class="card__title">Transcript</h3>
+                  <button class="btn btn--sm" id="btn-transcript" type="button">Load</button>
+                </div>
+                <p class="muted">
+                  Captions are read from the public watch page. Nothing is uploaded; missing captions print
+                  <strong>No Data</strong> instead of an invented script.
+                </p>
+                <div class="transcript" id="transcript-box"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ------------------------------------------------------ Settings -->
+          <section class="view" id="section-settings" hidden>
+            <div class="card">
+              <h2 class="card__title">Engine</h2>
+              <p class="muted" id="settings-engine">Detecting the local runtime…</p>
+              <p class="muted">
+                VidCraft always ships a deterministic engine, so coaching, titles, tags and outlines work offline.
+                If you run a local model (Ollama, llama.cpp, LM Studio), point VidCraft at it — the endpoint must be
+                on this machine.
+              </p>
+              <label class="field" for="setting-language">
+                <span class="field__label">Autocomplete language</span>
+                <select class="input" id="setting-language">
+                  <option value="en">English</option>
+                  <option value="es">Español</option>
+                  <option value="pt">Português</option>
+                  <option value="hi">हिन्दी</option>
+                  <option value="id">Bahasa Indonesia</option>
+                  <option value="de">Deutsch</option>
+                  <option value="fr">Français</option>
+                  <option value="ja">日本語</option>
+                </select>
+              </label>
+              <label class="field" for="setting-endpoint">
+                <span class="field__label">Local model endpoint (optional)</span>
+                <input
+                  class="input"
+                  id="setting-endpoint"
+                  type="url"
+                  inputmode="url"
+                  placeholder="http://127.0.0.1:11434/v1"
+                />
+              </label>
+              <div class="row">
+                <button class="btn btn--primary btn--sm" id="btn-save-settings" type="button">Save</button>
+                <button class="btn btn--sm" id="btn-toggle-theme" type="button">Switch to light</button>
+              </div>
+              <p class="status" id="settings-status" role="status" aria-live="polite"></p>
+            </div>
+
+            <div class="card">
+              <h2 class="card__title">This build</h2>
+              <dl class="kv">
+                <dt>Version</dt>
+                <dd id="settings-version">…</dd>
+                <dt>Platform</dt>
+                <dd id="settings-platform">…</dd>
+                <dt>Data folder</dt>
+                <dd id="settings-data-dir">…</dd>
+                <dt>Network</dt>
+                <dd>youtube.com, suggestqueries.google.com, i.ytimg.com, yt3.googleusercontent.com — nothing else</dd>
+              </dl>
+              <div class="row">
+                <button class="btn btn--sm" id="btn-copy-datadir" type="button">Copy path</button>
+                <button class="btn btn--sm" id="btn-export-json" type="button">Export data</button>
+                <button class="btn btn--sm btn--danger" id="btn-wipe" type="button">Delete local data</button>
+              </div>
+              <p class="status" id="data-status" role="status" aria-live="polite"></p>
+            </div>
+
+            <div class="card">
+              <h2 class="card__title">Privacy in one line</h2>
+              <p class="muted">
+                The webview loads only local files, every request leaves through the Rust bridge with a host
+                allowlist, and every number on screen comes from a page you fetched. When something cannot be
+                measured, VidCraft prints <strong>No Data</strong>.
+              </p>
+            </div>
+          </section>
+        </main>
       </div>
-    </aside>
-
-    <main class="vc-app__main">
-      <header class="vc-app__header">
-        <div>
-          <h1 class="vc-app__title" id="page-title">Overview</h1>
-          <p class="vc-app__subtitle" id="page-subtitle">Everything is computed on this machine.</p>
-        </div>
-        <div class="vc-row">
-          <span class="vc-faint vc-mono" id="app-platform">—</span>
-          <button class="vc-btn vc-btn--sm" id="btn-refresh" type="button">Refresh</button>
-        </div>
-      </header>
-
-      <!-- Overview -->
-      <section class="vc-app__section" id="section-overview">
-        <div class="vc-grid vc-grid--4" id="overview-kpis"></div>
-        <div class="vc-card">
-          <div class="vc-card__head">
-            <h2 class="vc-card__title">Tracked videos</h2>
-            <button class="vc-btn vc-btn--sm" id="btn-export-videos" type="button">Export CSV</button>
-          </div>
-          <div class="vc-scroll vc-scroll--tall">
-            <table class="vc-table" id="videos-table">
-              <thead>
-                <tr>
-                  <th>Title</th>
-                  <th>Views</th>
-                  <th>VPH</th>
-                  <th>SEO</th>
-                  <th>Outlier</th>
-                  <th>Saved</th>
-                </tr>
-              </thead>
-              <tbody></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- Keyword Lab -->
-      <section class="vc-app__section" id="section-keywords" hidden>
-        <form class="vc-card vc-stack" id="keyword-form">
-          <label class="vc-label" for="keyword-input">Seed keyword</label>
-          <div class="vc-row">
-            <input class="vc-input" id="keyword-input" type="text" placeholder="e.g. mechanical keyboard for coding" autocomplete="off" />
-            <button class="vc-btn vc-btn--primary" id="btn-analyze" type="submit">Analyze live SERP</button>
-          </div>
-          <p class="vc-faint" id="keyword-status" style="margin:0">Autocomplete A–Z plus the real top-20 results. No invented search volume.</p>
-        </form>
-
-        <div class="vc-card" id="keyword-card" hidden>
-          <div class="vc-card__head">
-            <h2 class="vc-card__title" id="keyword-card-title">Opportunity</h2>
-            <span class="vc-mono" id="keyword-card-score"></span>
-          </div>
-          <div id="keyword-card-body" class="vc-stack"></div>
-        </div>
-
-        <div class="vc-card">
-          <div class="vc-card__head">
-            <h2 class="vc-card__title">Saved keywords</h2>
-            <button class="vc-btn vc-btn--sm" id="btn-export-keywords" type="button">Export CSV</button>
-          </div>
-          <div class="vc-scroll">
-            <table class="vc-table" id="keywords-table">
-              <thead>
-                <tr>
-                  <th>Keyword</th>
-                  <th>Demand</th>
-                  <th>Competition</th>
-                  <th>Opportunity</th>
-                  <th>Verdict</th>
-                </tr>
-              </thead>
-              <tbody></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- X-Ray -->
-      <section class="vc-app__section" id="section-xray" hidden>
-        <form class="vc-card vc-stack" id="xray-form">
-          <label class="vc-label" for="xray-input">Video URL or ID</label>
-          <div class="vc-row">
-            <input class="vc-input" id="xray-input" type="text" placeholder="https://www.youtube.com/watch?v=…" autocomplete="off" />
-            <button class="vc-btn vc-btn--primary" id="btn-xray" type="submit">Run X-Ray</button>
-          </div>
-          <p class="vc-faint" id="xray-status" style="margin:0">Fetches the public watch page directly from this machine.</p>
-        </form>
-        <div class="vc-grid vc-grid--2" id="xray-body"></div>
-      </section>
-
-      <!-- Thumbnails -->
-      <section class="vc-app__section" id="section-thumbnails" hidden>
-        <div class="vc-card vc-stack">
-          <p class="vc-faint" style="margin:0">Drop two local images. Pixels are sampled in this window; nothing is uploaded.</p>
-          <div class="vc-row">
-            <label class="vc-thumb-drop">
-              <input type="file" accept="image/*" id="thumb-a" hidden />
-              <span>A · choose image</span>
-              <img id="thumb-a-preview" alt="Thumbnail A preview" hidden />
-            </label>
-            <label class="vc-thumb-drop">
-              <input type="file" accept="image/*" id="thumb-b" hidden />
-              <span>B · choose image</span>
-              <img id="thumb-b-preview" alt="Thumbnail B preview" hidden />
-            </label>
-          </div>
-          <div class="vc-grid vc-grid--2" id="thumb-compare"></div>
-          <p class="vc-faint" id="thumb-verdict" style="margin:0"></p>
-        </div>
-      </section>
-
-      <!-- Competitors -->
-      <section class="vc-app__section" id="section-competitors" hidden>
-        <form class="vc-card vc-stack" id="competitor-form">
-          <label class="vc-label" for="competitor-input">Channel handle or URL</label>
-          <div class="vc-row">
-            <input class="vc-input" id="competitor-input" type="text" placeholder="@mkbhd" autocomplete="off" />
-            <button class="vc-btn vc-btn--primary" id="btn-add-competitor" type="submit">Track channel</button>
-          </div>
-          <p class="vc-faint" id="competitor-status" style="margin:0">Reads the public channel tab, no API key.</p>
-        </form>
-        <div class="vc-card">
-          <div class="vc-card__head">
-            <h2 class="vc-card__title">Tracked channels</h2>
-            <button class="vc-btn vc-btn--sm" id="btn-export-competitors" type="button">Export CSV</button>
-          </div>
-          <div class="vc-scroll">
-            <table class="vc-table" id="competitors-table">
-              <thead>
-                <tr>
-                  <th>Channel</th>
-                  <th>Subs</th>
-                  <th>Median views</th>
-                  <th>Median VPH</th>
-                  <th>Uploads / 28d</th>
-                </tr>
-              </thead>
-              <tbody></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- Coach -->
-      <section class="vc-app__section" id="section-coach" hidden>
-        <div class="vc-card vc-stack">
-          <label class="vc-label" for="coach-input">Topic</label>
-          <div class="vc-row">
-            <input class="vc-input" id="coach-input" type="text" placeholder="e.g. studio lighting on a budget" autocomplete="off" />
-            <button class="vc-btn vc-btn--primary" id="btn-coach" type="button">Build plan</button>
-            <button class="vc-btn" id="btn-ask-model" type="button">Ask local model</button>
-          </div>
-          <p class="vc-faint" id="coach-source" style="margin:0">The deterministic coach works offline; a local LLM is used only if one is reachable.</p>
-          <div id="model-output" class="vc-model-output" hidden></div>
-        </div>
-        <div class="vc-card" id="coach-card" hidden>
-          <div class="vc-card__head"><h2 class="vc-card__title">Titles</h2></div>
-          <div id="coach-titles" class="vc-stack"></div>
-          <hr class="vc-hr" />
-          <div class="vc-card__head"><h2 class="vc-card__title">Tags</h2></div>
-          <div id="coach-tags" class="vc-chips"></div>
-          <hr class="vc-hr" />
-          <div class="vc-card__head">
-            <h2 class="vc-card__title">Outline</h2>
-            <button class="vc-btn vc-btn--sm" id="btn-copy-outline" type="button">Copy</button>
-          </div>
-          <pre class="vc-outline" id="coach-outline"></pre>
-          <div class="vc-row" style="margin-top:10px">
-            <button class="vc-btn vc-btn--primary vc-btn--sm" id="btn-save-idea" type="button">Save best idea</button>
-          </div>
-        </div>
-      </section>
-
-      <!-- Data -->
-      <section class="vc-app__section" id="section-data" hidden>
-        <div class="vc-card vc-stack">
-          <div class="vc-card__head"><h2 class="vc-card__title">Local AI engine</h2></div>
-          <div id="engine-detail" class="vc-stack"></div>
-          <div class="vc-row">
-            <label class="vc-label" for="ai-tier">Preferred tier</label>
-            <select class="vc-select" id="ai-tier">
-              <option value="auto">Auto (best available)</option>
-              <option value="builtin">On-device model only</option>
-              <option value="runtime">Local model server</option>
-              <option value="instant">Instant Coach only</option>
-            </select>
-          </div>
-          <div class="vc-row">
-            <label class="vc-label" for="local-endpoint">Local endpoint</label>
-            <input class="vc-input" id="local-endpoint" type="text" placeholder="http://127.0.0.1:11434" autocomplete="off" />
-          </div>
-          <div class="vc-row">
-            <label class="vc-label" for="local-model">Model</label>
-            <input class="vc-input" id="local-model" type="text" placeholder="llama3.2" autocomplete="off" />
-          </div>
-          <div class="vc-row">
-            <label class="vc-label" for="set-language">Autocomplete language</label>
-            <select class="vc-select" id="set-language">
-              <option value="en">English</option>
-              <option value="es">Español</option>
-              <option value="pt">Português</option>
-              <option value="hi">हिन्दी</option>
-              <option value="de">Deutsch</option>
-              <option value="fr">Français</option>
-              <option value="ja">日本語</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="vc-card vc-stack">
-          <div class="vc-card__head"><h2 class="vc-card__title">Your data</h2></div>
-          <div class="vc-row" style="flex-wrap:wrap">
-            <button class="vc-btn vc-btn--sm" id="btn-export-json" type="button">Export all (JSON)</button>
-            <label class="vc-btn vc-btn--sm">Import JSON<input type="file" id="import-json" accept="application/json" hidden /></label>
-            <button class="vc-btn vc-btn--sm vc-btn--danger" id="btn-wipe" type="button">Delete all local data</button>
-          </div>
-          <p class="vc-faint" id="data-status" style="margin:0"></p>
-        </div>
-      </section>
-    </main>
+    </div>
 
     <script src="vendor/yt-parser.js"></script>
     <script src="vendor/local-db.js"></script>
@@ -273,6 +411,7 @@
     <script src="local-db.js"></script>
     <script src="yt-parser.js"></script>
     <script src="ai-local.js"></script>
+    <script src="studio-core.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

@@ -352,5 +352,5 @@ test('engine exposes the whole public surface', () => {
   }
   assert.deepEqual(engine.tiers, ['builtin', 'runtime', 'webgpu', 'instant']);
   assert.equal(engine.embeddingDim, ai.EMBEDDING_DIM);
-  assert.equal(engine.version, '1.0.0');
+  assert.equal(engine.version, '1.1.0');
 });
