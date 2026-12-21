@@ -334,7 +334,10 @@ mod tests {
     }
 
     #[test]
-    fn version_is_v1() {
-        assert_eq!(VERSION, "1.0.0");
+    fn version_matches_the_crate_manifest() {
+        // `VERSION` is `env!("CARGO_PKG_VERSION")`, so this fails the moment the
+        // workspace version and the published version drift apart.
+        assert_eq!(VERSION, env!("CARGO_PKG_VERSION"));
+        assert_eq!(VERSION.split('.').count(), 3);
     }
 }
