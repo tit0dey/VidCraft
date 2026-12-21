@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VidCraft — local-first YouTube studio</title>
+    <link rel="stylesheet" href="vendor/theme.css" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="vc-root vc-app">
+    <aside class="vc-app__sidebar">
+      <div class="vc-app__brand">
+        <svg viewBox="0 0 512 512" width="28" height="28" aria-hidden="true">
+          <defs>
+            <linearGradient id="vc-sidebar-mark" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#22d3ee" />
+              <stop offset="1" stop-color="#a855f7" />
+            </linearGradient>
+          </defs>
+          <rect width="512" height="512" rx="112" fill="url(#vc-sidebar-mark)" />
+          <path d="M195 148 L195 364 L374 256 Z" fill="#ffffff" />
+        </svg>
+        <div>
+          <strong>VidCraft</strong>
+          <span class="vc-faint vc-mono" id="app-version">v1.0.0</span>
+        </div>
+      </div>
+
+      <nav class="vc-app__nav" aria-label="Sections">
+        <button class="vc-nav-item is-active" type="button" data-section="overview">Overview</button>
+        <button class="vc-nav-item" type="button" data-section="keywords">Keyword Lab</button>
+        <button class="vc-nav-item" type="button" data-section="xray">Video X-Ray</button>
+        <button class="vc-nav-item" type="button" data-section="thumbnails">Thumbnails</button>
+        <button class="vc-nav-item" type="button" data-section="competitors">Competitors</button>
+        <button class="vc-nav-item" type="button" data-section="coach">Coach</button>
+        <button class="vc-nav-item" type="button" data-section="data">Data &amp; AI</button>
+      </nav>
+
+      <div class="vc-app__sidebar-foot">
+        <span class="vc-badge" id="engine-badge">detecting…</span>
+        <span class="vc-faint vc-mono" id="app-storage">local database</span>
+      </div>
+    </aside>
+
+    <main class="vc-app__main">
+      <header class="vc-app__header">
+        <div>
+          <h1 class="vc-app__title" id="page-title">Overview</h1>
+          <p class="vc-app__subtitle" id="page-subtitle">Everything is computed on this machine.</p>
+        </div>
+        <div class="vc-row">
+          <span class="vc-faint vc-mono" id="app-platform">—</span>
+          <button class="vc-btn vc-btn--sm" id="btn-refresh" type="button">Refresh</button>
+        </div>
+      </header>
+
+      <!-- Overview -->
+      <section class="vc-app__section" id="section-overview">
+        <div class="vc-grid vc-grid--4" id="overview-kpis"></div>
+        <div class="vc-card">
+          <div class="vc-card__head">
+            <h2 class="vc-card__title">Tracked videos</h2>
+            <button class="vc-btn vc-btn--sm" id="btn-export-videos" type="button">Export CSV</button>
+          </div>
+          <div class="vc-scroll vc-scroll--tall">
+            <table class="vc-table" id="videos-table">
+              <thead>
+                <tr>
+                  <th>Title</th>
+                  <th>Views</th>
+                  <th>VPH</th>
+                  <th>SEO</th>
+                  <th>Outlier</th>
+                  <th>Saved</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Keyword Lab -->
+      <section class="vc-app__section" id="section-keywords" hidden>
+        <form class="vc-card vc-stack" id="keyword-form">
+          <label class="vc-label" for="keyword-input">Seed keyword</label>
+          <div class="vc-row">
+            <input class="vc-input" id="keyword-input" type="text" placeholder="e.g. mechanical keyboard for coding" autocomplete="off" />
+            <button class="vc-btn vc-btn--primary" id="btn-analyze" type="submit">Analyze live SERP</button>
+          </div>
+          <p class="vc-faint" id="keyword-status" style="margin:0">Autocomplete A–Z plus the real top-20 results. No invented search volume.</p>
+        </form>
+
+        <div class="vc-card" id="keyword-card" hidden>
+          <div class="vc-card__head">
+            <h2 class="vc-card__title" id="keyword-card-title">Opportunity</h2>
+            <span class="vc-mono" id="keyword-card-score"></span>
+          </div>
+          <div id="keyword-card-body" class="vc-stack"></div>
+        </div>
+
+        <div class="vc-card">
+          <div class="vc-card__head">
+            <h2 class="vc-card__title">Saved keywords</h2>
+            <button class="vc-btn vc-btn--sm" id="btn-export-keywords" type="button">Export CSV</button>
+          </div>
+          <div class="vc-scroll">
+            <table class="vc-table" id="keywords-table">
+              <thead>
+                <tr>
+                  <th>Keyword</th>
+                  <th>Demand</th>
+                  <th>Competition</th>
+                  <th>Opportunity</th>
+                  <th>Verdict</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- X-Ray -->
+      <section class="vc-app__section" id="section-xray" hidden>
+        <form class="vc-card vc-stack" id="xray-form">
+          <label class="vc-label" for="xray-input">Video URL or ID</label>
+          <div class="vc-row">
+            <input class="vc-input" id="xray-input" type="text" placeholder="https://www.youtube.com/watch?v=…" autocomplete="off" />
+            <button class="vc-btn vc-btn--primary" id="btn-xray" type="submit">Run X-Ray</button>
+          </div>
+          <p class="vc-faint" id="xray-status" style="margin:0">Fetches the public watch page directly from this machine.</p>
+        </form>
+        <div class="vc-grid vc-grid--2" id="xray-body"></div>
+      </section>
+
+      <!-- Thumbnails -->
+      <section class="vc-app__section" id="section-thumbnails" hidden>
+        <div class="vc-card vc-stack">
+          <p class="vc-faint" style="margin:0">Drop two local images. Pixels are sampled in this window; nothing is uploaded.</p>
+          <div class="vc-row">
+            <label class="vc-thumb-drop">
+              <input type="file" accept="image/*" id="thumb-a" hidden />
+              <span>A · choose image</span>
+              <img id="thumb-a-preview" alt="Thumbnail A preview" hidden />
+            </label>
+            <label class="vc-thumb-drop">
+              <input type="file" accept="image/*" id="thumb-b" hidden />
+              <span>B · choose image</span>
+              <img id="thumb-b-preview" alt="Thumbnail B preview" hidden />
+            </label>
+          </div>
+          <div class="vc-grid vc-grid--2" id="thumb-compare"></div>
+          <p class="vc-faint" id="thumb-verdict" style="margin:0"></p>
+        </div>
+      </section>
+
+      <!-- Competitors -->
+      <section class="vc-app__section" id="section-competitors" hidden>
+        <form class="vc-card vc-stack" id="competitor-form">
+          <label class="vc-label" for="competitor-input">Channel handle or URL</label>
+          <div class="vc-row">
+            <input class="vc-input" id="competitor-input" type="text" placeholder="@mkbhd" autocomplete="off" />
+            <button class="vc-btn vc-btn--primary" id="btn-add-competitor" type="submit">Track channel</button>
+          </div>
+          <p class="vc-faint" id="competitor-status" style="margin:0">Reads the public channel tab, no API key.</p>
+        </form>
+        <div class="vc-card">
+          <div class="vc-card__head">
+            <h2 class="vc-card__title">Tracked channels</h2>
+            <button class="vc-btn vc-btn--sm" id="btn-export-competitors" type="button">Export CSV</button>
+          </div>
+          <div class="vc-scroll">
+            <table class="vc-table" id="competitors-table">
+              <thead>
+                <tr>
+                  <th>Channel</th>
+                  <th>Subs</th>
+                  <th>Median views</th>
+                  <th>Median VPH</th>
+                  <th>Uploads / 28d</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Coach -->
+      <section class="vc-app__section" id="section-coach" hidden>
+        <div class="vc-card vc-stack">
+          <label class="vc-label" for="coach-input">Topic</label>
+          <div class="vc-row">
+            <input class="vc-input" id="coach-input" type="text" placeholder="e.g. studio lighting on a budget" autocomplete="off" />
+            <button class="vc-btn vc-btn--primary" id="btn-coach" type="button">Build plan</button>
+            <button class="vc-btn" id="btn-ask-model" type="button">Ask local model</button>
+          </div>
+          <p class="vc-faint" id="coach-source" style="margin:0">The deterministic coach works offline; a local LLM is used only if one is reachable.</p>
+          <div id="model-output" class="vc-model-output" hidden></div>
+        </div>
+        <div class="vc-card" id="coach-card" hidden>
+          <div class="vc-card__head"><h2 class="vc-card__title">Titles</h2></div>
+          <div id="coach-titles" class="vc-stack"></div>
+          <hr class="vc-hr" />
+          <div class="vc-card__head"><h2 class="vc-card__title">Tags</h2></div>
+          <div id="coach-tags" class="vc-chips"></div>
+          <hr class="vc-hr" />
+          <div class="vc-card__head">
+            <h2 class="vc-card__title">Outline</h2>
+            <button class="vc-btn vc-btn--sm" id="btn-copy-outline" type="button">Copy</button>
+          </div>
+          <pre class="vc-outline" id="coach-outline"></pre>
+          <div class="vc-row" style="margin-top:10px">
+            <button class="vc-btn vc-btn--primary vc-btn--sm" id="btn-save-idea" type="button">Save best idea</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Data -->
+      <section class="vc-app__section" id="section-data" hidden>
+        <div class="vc-card vc-stack">
+          <div class="vc-card__head"><h2 class="vc-card__title">Local AI engine</h2></div>
+          <div id="engine-detail" class="vc-stack"></div>
+          <div class="vc-row">
+            <label class="vc-label" for="ai-tier">Preferred tier</label>
+            <select class="vc-select" id="ai-tier">
+              <option value="auto">Auto (best available)</option>
+              <option value="builtin">On-device model only</option>
+              <option value="runtime">Local model server</option>
+              <option value="instant">Instant Coach only</option>
+            </select>
+          </div>
+          <div class="vc-row">
+            <label class="vc-label" for="local-endpoint">Local endpoint</label>
+            <input class="vc-input" id="local-endpoint" type="text" placeholder="http://127.0.0.1:11434" autocomplete="off" />
+          </div>
+          <div class="vc-row">
+            <label class="vc-label" for="local-model">Model</label>
+            <input class="vc-input" id="local-model" type="text" placeholder="llama3.2" autocomplete="off" />
+          </div>
+          <div class="vc-row">
+            <label class="vc-label" for="set-language">Autocomplete language</label>
+            <select class="vc-select" id="set-language">
+              <option value="en">English</option>
+              <option value="es">Español</option>
+              <option value="pt">Português</option>
+              <option value="hi">हिन्दी</option>
+              <option value="de">Deutsch</option>
+              <option value="fr">Français</option>
+              <option value="ja">日本語</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="vc-card vc-stack">
+          <div class="vc-card__head"><h2 class="vc-card__title">Your data</h2></div>
+          <div class="vc-row" style="flex-wrap:wrap">
+            <button class="vc-btn vc-btn--sm" id="btn-export-json" type="button">Export all (JSON)</button>
+            <label class="vc-btn vc-btn--sm">Import JSON<input type="file" id="import-json" accept="application/json" hidden /></label>
+            <button class="vc-btn vc-btn--sm vc-btn--danger" id="btn-wipe" type="button">Delete all local data</button>
+          </div>
+          <p class="vc-faint" id="data-status" style="margin:0"></p>
+        </div>
+      </section>
+    </main>
+
+    <script src="vendor/yt-parser.js"></script>
+    <script src="vendor/local-db.js"></script>
+    <script src="vendor/charts.js"></script>
+    <script src="vendor/ai-engine.js"></script>
+    <script src="scoring.js"></script>
+    <script src="local-db.js"></script>
+    <script src="yt-parser.js"></script>
+    <script src="ai-local.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

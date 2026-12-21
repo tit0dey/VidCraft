@@ -1,0 +1,14 @@
+{
+  "name": "@vidcraft/ui",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Shared dark-mode creator UI: pure-SVG sparklines, bars, heatmaps and gauges plus theme tokens.",
+  "main": "src/charts.js",
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "test": "node --test test"
+  }
+}

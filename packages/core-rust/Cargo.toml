@@ -1,0 +1,23 @@
+[package]
+name = "vidcraft-core"
+description = "VidCraft scoring core: VPH, outliers, SEO audit, keyword opportunity, publish timing and thumbnail analysis. Pure std, wasm-ready."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "vidcraft_core"
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = []
+# Compile the wasm-bindgen bridge used by the extension / Studio WebView.
+wasm = ["dep:wasm-bindgen"]
+
+[dependencies]
+wasm-bindgen = { version = "0.2", optional = true }
+
+[dev-dependencies]

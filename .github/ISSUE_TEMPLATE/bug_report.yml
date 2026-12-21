@@ -1,0 +1,63 @@
+name: Bug report
+description: Something is broken or a number looks wrong
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. **Never paste cookies, session tokens or anything personal.** Raw `ytInitialData` snippets are welcome — strip account data first.
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where does it happen?
+      options:
+        - Watch page (X-Ray sidebar)
+        - Shorts
+        - Search results (opportunity card)
+        - Channel or feed (outlier badges)
+        - YouTube Studio
+        - Mobile (m.youtube.com)
+        - Dashboard popup
+        - Desktop app
+        - Android app
+        - Build, CI or tooling
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: VidCraft version
+      placeholder: "1.0.0 (shown in the popup footer)"
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser / OS
+      placeholder: "Brave 1.62 on Windows 11, or Android 14 + Kiwi 124"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open https://www.youtube.com/watch?v=…
+        2. Look at the X-Ray panel
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect, and what happened?
+      description: If a number looks wrong, say what you expected and why.
+    validations:
+      required: true
+  - type: textarea
+    id: console
+    attributes:
+      label: Console output (optional)
+      description: DevTools console errors from the page or the extension service worker.
+      render: shell

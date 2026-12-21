@@ -1,0 +1,49 @@
+# Node
+node_modules/
+npm-debug.log*
+pnpm-debug.log*
+.npm/
+.pnpm-store/
+
+# Rust
+target/
+**/target/
+*.rs.bk
+Cargo.lock.bak
+
+# Tauri
+apps/app-tauri/src-tauri/gen/
+apps/app-tauri/src-tauri/target/
+
+# Build output
+dist/
+build/
+out/
+*.zip
+*.msi
+*.dmg
+*.AppImage
+*.deb
+*.apk
+*.aab
+
+# Test / tooling caches
+coverage/
+.nyc_output/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Editors / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# Local scratch
+tmp/
+*.local
+.env
+.env.*

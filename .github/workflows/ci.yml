@@ -1,0 +1,149 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+  NO_COLOR: "1"
+
+jobs:
+  rust:
+    name: Rust core (fmt, clippy, tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Format
+        shell: bash
+        run: |
+          set +e
+          cargo fmt --all -- --check > /tmp/fmt.log 2>&1
+          status=$?
+          if [ $status -ne 0 ]; then
+            head -40 /tmp/fmt.log | sed 's/^/::error::cargo fmt: /'
+            echo "::error::Formatting drift detected. Run the 'Auto-format Rust' workflow or 'cargo fmt --all' locally."
+          fi
+          exit $status
+      - name: Clippy (deny warnings)
+        shell: bash
+        run: |
+          set +e
+          cargo clippy --workspace --all-targets -- -D warnings -A clippy::too_many_arguments > /tmp/clippy.log 2>&1
+          status=$?
+          if [ $status -ne 0 ]; then
+            sed -i 's/\x1b\[[0-9;]*m//g' /tmp/clippy.log
+            grep -E "^(error|warning)(\[|:)" -A 4 /tmp/clippy.log | head -80 | sed 's/^/::error::clippy: /' || true
+            tail -40 /tmp/clippy.log | sed 's/^/::error::clippy-tail: /' || true
+          fi
+          exit $status
+      - name: Tests
+        shell: bash
+        run: |
+          set +e
+          cargo test --workspace --all-targets > /tmp/test.log 2>&1
+          status=$?
+          if [ $status -ne 0 ]; then
+            sed -i 's/\x1b\[[0-9;]*m//g' /tmp/test.log
+            grep -E "^(error|warning)(\[|:)|^test .* FAILED|panicked at|assertion" -A 4 /tmp/test.log | head -80 | sed 's/^/::error::test: /' || true
+            tail -40 /tmp/test.log | sed 's/^/::error::test-tail: /' || true
+          fi
+          exit $status
+      - name: Docs
+        shell: bash
+        run: |
+          set +e
+          cargo test --workspace --doc > /tmp/doc.log 2>&1
+          status=$?
+          if [ $status -ne 0 ]; then
+            grep -E "^(error|warning)(\[|:)" -A 4 /tmp/doc.log | head -60 | sed 's/^/::error::doc: /'
+          fi
+          exit $status
+
+  format:
+    name: Auto-format Rust (commit-level opt-in)
+    # Push a commit whose message contains [fmt] and this job normalises the
+    # whole Rust workspace, then commits the result back to the same branch.
+    if: contains(github.event.head_commit.message, '[fmt]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Format and commit
+        shell: bash
+        run: |
+          cargo fmt --all
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet; then
+            echo "already formatted"
+          else
+            git commit -am "style: cargo fmt [skip ci]"
+            git push origin HEAD:${{ github.ref_name }}
+          fi
+
+  web:
+    name: Extension + shared JS (tests, validation, archives)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Vendored copies in sync
+        run: node scripts/vendor.mjs --check
+      - name: Golden fixtures in sync
+        run: node scripts/gen-golden.mjs --check
+      - name: Icons reproducible
+        run: |
+          node scripts/gen-icons.mjs
+          git diff --exit-code -- apps/extension/icons apps/app-tauri/src-tauri/icons assets
+      - name: Unit tests
+        run: npm test
+      - name: Extension validation
+        run: node scripts/validate-extension.mjs
+      - name: Desktop shell validation
+        run: node scripts/validate-app.mjs
+      - name: Build store archives
+        run: node scripts/package-extension.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vidcraft-extension
+          path: dist/*.zip
+          if-no-files-found: error
+
+  wasm:
+    name: wasm32 build (wasm-bindgen bridge)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Build for wasm32
+        run: cargo build -p vidcraft-core --features wasm --target wasm32-unknown-unknown --release

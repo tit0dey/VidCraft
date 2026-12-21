@@ -1,0 +1,33 @@
+[package]
+name = "vidcraft"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "VidCraft desktop shell: a local-first YouTube growth studio"
+authors = ["VidCraft Contributors"]
+repository = "https://github.com/tit0dey/VidCraft"
+rust-version = "1.77"
+default-run = "vidcraft"
+
+[lib]
+name = "vidcraft_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip"] }
+
+[features]
+# Enabled by `tauri build`; keeps the dev server assets out of release bundles.
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
