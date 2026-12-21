@@ -1,0 +1,67 @@
+{
+  "manifest_version": 3,
+  "name": "VidCraft — local-first YouTube studio",
+  "short_name": "VidCraft",
+  "version": "1.0.0",
+  "description": "Outlier X-Ray, keyword opportunity, SEO + thumbnail audits and on-device coaching. No API keys, no accounts, no telemetry.",
+  "author": "VidCraft Contributors",
+  "homepage_url": "https://github.com/tit0dey/VidCraft",
+  "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "VidCraft dashboard",
+    "default_popup": "src/popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://studio.youtube.com/*"
+      ],
+      "js": [
+        "src/vendor/yt-parser.js",
+        "src/vendor/charts.js",
+        "src/vendor/local-db.js",
+        "src/vendor/ai-engine.js",
+        "src/scoring.js",
+        "src/local-db.js",
+        "src/yt-parser.js",
+        "src/ai-local.js",
+        "src/content.js"
+      ],
+      "css": [
+        "src/vendor/theme.css",
+        "src/styles.css"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "permissions": [
+    "storage",
+    "unlimitedStorage"
+  ],
+  "host_permissions": [
+    "https://www.youtube.com/*",
+    "https://m.youtube.com/*",
+    "https://studio.youtube.com/*",
+    "https://suggestqueries.google.com/*",
+    "https://i.ytimg.com/*",
+    "https://yt3.googleusercontent.com/*"
+  ]
+}

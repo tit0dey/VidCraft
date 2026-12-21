@@ -183,6 +183,75 @@
     return '';
   }
 
+  /**
+   * Joins every human-readable string inside a renderer tree. YouTube moves
+   * text between `simpleText`, `content` and `runs` at will, so header parsing
+   * searches the flattened text instead of a hardcoded path.
+   */
+  function flattenText(node, max) {
+    var out = [];
+    var limit = max || 64;
+    function walk(current, depth) {
+      if (out.length >= limit || current === null || current === undefined || depth > 12) {
+        return;
+      }
+      if (typeof current === 'string') {
+        out.push(current);
+        return;
+      }
+      if (typeof current === 'number' || typeof current === 'boolean') {
+        return;
+      }
+      if (Array.isArray(current)) {
+        for (var i = 0; i < current.length; i += 1) {
+          walk(current[i], depth + 1);
+        }
+        return;
+      }
+      if (typeof current !== 'object') {
+        return;
+      }
+      if (typeof current.simpleText === 'string') {
+        out.push(current.simpleText);
+      }
+      if (typeof current.content === 'string') {
+        out.push(current.content);
+      }
+      if (Array.isArray(current.runs)) {
+        for (var r = 0; r < current.runs.length; r += 1) {
+          if (current.runs[r] && typeof current.runs[r].text === 'string') {
+            out.push(current.runs[r].text);
+          }
+        }
+      }
+      for (var key in current) {
+        if (!Object.prototype.hasOwnProperty.call(current, key)) {
+          continue;
+        }
+        if (key === 'simpleText' || key === 'content' || key === 'runs') {
+          continue;
+        }
+        walk(current[key], depth + 1);
+      }
+    }
+    walk(node, 0);
+    return out.join(' ').replace(/\s+/g, ' ').trim();
+  }
+
+  /** Reads a `<meta property="og:title">` style tag out of raw HTML. */
+  function metaContent(html, property) {
+    if (typeof html !== 'string') {
+      return '';
+    }
+    var re = new RegExp('<meta[^>]+(?:property|name)=["\']' + property + '["\'][^>]*>', 'i');
+    var tag = html.match(re);
+    if (!tag) {
+      return '';
+    }
+    var contentMatch = tag[0].match(/content=["']([^"']*)["']/i);
+    return contentMatch ? decodeEntities(contentMatch[1]) : '';
+  }
+
   /* ------------------------------------------------------------------ *
    * Number / duration / date parsing
    * ------------------------------------------------------------------ */
@@ -204,7 +273,7 @@
     if (text === '' || /^no\b/.test(text) || /^none\b/.test(text)) {
       return 0;
     }
-    var match = text.match(/([\d.,]+)\s*(k|m|b|thousand|million|billion)?/);
+    var match = text.match(/([\d.,]+)\s*(k|m|b|thousand|million|billion)?(?![a-z])/);
     if (!match) {
       return 0;
     }
@@ -370,11 +439,18 @@
       var labels = collectByKey(buttons[i], 'accessibilityText', 8);
       for (var j = 0; j < labels.length; j += 1) {
         var label = textOf(labels[j]);
-        var likeMatch = label.match(/([\d.,]+(?:\s*[KMB])?)\s+(?:other\s+)?(?:people\s+)?lik/i);
-        if (likeMatch) {
-          return parseCount(likeMatch[1]);
+        if (!label) {
+          continue;
         }
-        var plain = label.match(/^([\d.,]+\s*[KMB]?)$/i);
+        var people = label.match(/([\d][\d.,]*)\s*(k|m|b)?\s+(?:other\s+)?people/i);
+        if (people) {
+          return parseCount(people[1] + (people[2] || ''));
+        }
+        var trailing = label.match(/([\d][\d.,]*)\s*(k|m|b)?\s+likes?\b/i);
+        if (trailing) {
+          return parseCount(trailing[1] + (trailing[2] || ''));
+        }
+        var plain = label.match(/^([\d][\d.,]*\s*(?:k|m|b)?)$/i);
         if (plain) {
           return parseCount(plain[1]);
         }
@@ -533,6 +609,30 @@
     };
   }
 
+  function reelItemToItem(reel, now) {
+    if (!reel || !reel.videoId) {
+      return null;
+    }
+    var viewsText = textOf(reel.viewCountText);
+    var publish = parsePublishInfo(textOf(reel.publishedTimeText), now);
+    return {
+      videoId: reel.videoId,
+      url: 'https://www.youtube.com/shorts/' + reel.videoId,
+      title: textOf(reel.headline) || '',
+      channel: { name: '', id: '' },
+      views: parseCount(viewsText),
+      viewsText: viewsText,
+      publishText: textOf(reel.publishedTimeText),
+      daysSincePublish: publish.daysAgo,
+      publishDate: isoDate(publish.date),
+      durationSeconds: 0,
+      isLive: false,
+      isShort: true,
+      thumbnailUrl: pickThumbnail(reel),
+      source: 'shorts'
+    };
+  }
+
   function shortsItemToItem(lockup, now) {
     if (!lockup) {
       return null;
@@ -577,6 +677,13 @@
         items.push(item);
       }
     }
+    var reels = collectByKey(initial, 'reelItemRenderer', 30);
+    for (var r = 0; r < reels.length; r += 1) {
+      var reel = reelItemToItem(reels[r], opts.now);
+      if (reel) {
+        items.push(reel);
+      }
+    }
     var lockups = collectByKey(initial, 'shortsLockupViewModel', 30);
     for (var j = 0; j < lockups.length; j += 1) {
       var short = shortsItemToItem(lockups[j], opts.now);
@@ -594,12 +701,16 @@
     if (!initial) {
       return null;
     }
-    var header = findByKey(initial, 'pageHeaderViewModel') || findByKey(initial, 'c4TabbedHeaderRenderer') || {};
-    var metadataTexts = collectByKey(header, 'contentMetadataViewModel', 2).map(textOf);
-    var flat = metadataTexts.join(' ') || textOf(header);
+    var header =
+      findByKey(initial, 'pageHeaderViewModel') ||
+      findByKey(initial, 'c4TabbedHeaderRenderer') ||
+      findByKey(initial, 'channelMetadataRenderer') ||
+      {};
+    var flat = flattenText(header, 120);
     var subsMatch = flat.match(/([\d.,]+\s*[KMB]?)\s+subscribers?/i);
     var videosMatch = flat.match(/([\d.,]+)\s+videos?/i);
-    var titleNode = findByKey(header, 'title') || header.title || {};
+    var titleNode = findByKey(header, 'title') || (header && header.title) || {};
+    var ogTitle = metaContent(html, 'og:title');
     var handleMatch = flat.match(/@[\w.-]+/);
 
     var videos = [];
@@ -626,7 +737,7 @@
 
     return {
       channelId: channelId,
-      title: textOf(titleNode).trim(),
+      title: (ogTitle || textOf(titleNode) || flattenText(titleNode, 6)).trim(),
       handle: handleMatch ? handleMatch[0] : '',
       subscribers: subsMatch ? parseCount(subsMatch[1]) : 0,
       videoCount: videosMatch ? parseCount(videosMatch[1]) : 0,
@@ -645,26 +756,10 @@
     var items = [];
     var reels = collectByKey(initial, 'reelItemRenderer', 40);
     for (var i = 0; i < reels.length; i += 1) {
-      var reel = reels[i];
-      if (!reel.videoId) {
-        continue;
+      var reel = reelItemToItem(reels[i], opts.now);
+      if (reel) {
+        items.push(reel);
       }
-      var viewsText = textOf(reel.viewCountText);
-      var publish = parsePublishInfo(textOf(reel.publishedTimeText), opts.now);
-      items.push({
-        videoId: reel.videoId,
-        url: 'https://www.youtube.com/shorts/' + reel.videoId,
-        title: textOf(reel.headline) || '',
-        channel: { name: '', id: '' },
-        views: parseCount(viewsText),
-        viewsText: viewsText,
-        publishText: textOf(reel.publishedTimeText),
-        daysSincePublish: publish.daysAgo,
-        durationSeconds: 0,
-        isShort: true,
-        thumbnailUrl: pickThumbnail(reel),
-        source: 'shorts'
-      });
     }
     var lockups = collectByKey(initial, 'shortsLockupViewModel', 40);
     for (var j = 0; j < lockups.length; j += 1) {
@@ -989,6 +1084,8 @@
     collectByKey: collectByKey,
     findByKey: findByKey,
     textOf: textOf,
+    flattenText: flattenText,
+    metaContent: metaContent,
     parseCount: parseCount,
     parseDuration: parseDuration,
     parseAbsoluteDate: parseAbsoluteDate,

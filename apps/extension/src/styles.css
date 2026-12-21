@@ -1,0 +1,182 @@
+/*
+ * Extension-only styling. Shared tokens and components live in
+ * `vendor/theme.css`; this file only handles chrome that is unique to the
+ * popup and the injected YouTube surfaces.
+ */
+
+body.vc-popup {
+  width: 720px;
+  min-height: 540px;
+  margin: 0;
+  padding: 0;
+  background: radial-gradient(1200px 400px at 20% -10%, rgba(34, 211, 238, 0.12), transparent 60%),
+    radial-gradient(900px 400px at 90% 0%, rgba(168, 85, 247, 0.12), transparent 55%), var(--vc-bg);
+  color: var(--vc-text);
+  overflow-x: hidden;
+}
+
+.vc-popup__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vc-gap);
+  padding: 12px 16px 8px;
+}
+
+.vc-popup__header .vc-xray__brand {
+  font-size: 16px;
+}
+
+.vc-popup__main {
+  padding: 10px 16px 16px;
+  max-height: 430px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--vc-border-strong) transparent;
+}
+
+.vc-popup__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px 12px;
+  border-top: 1px solid var(--vc-border);
+  font-size: 11px;
+}
+
+.vc-popup__footer a {
+  color: var(--vc-accent);
+  text-decoration: none;
+}
+
+.vc-tabs {
+  margin: 0 16px;
+}
+
+.vc-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vc-gap);
+}
+
+.vc-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--vc-text-muted);
+  line-height: 1.5;
+}
+
+.vc-list li + li {
+  margin-top: 4px;
+}
+
+.vc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vc-outline {
+  margin: 0;
+  padding: 10px;
+  border-radius: var(--vc-radius-sm);
+  background: var(--vc-bg-inset);
+  border: 1px solid var(--vc-border);
+  font-family: var(--vc-mono);
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  color: var(--vc-text);
+}
+
+.vc-model-output {
+  border: 1px solid var(--vc-border);
+  border-radius: var(--vc-radius-sm);
+  background: var(--vc-bg-inset);
+  padding: 10px;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.vc-model-output__text {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: var(--vc-mono);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.vc-thumb-drop {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 110px;
+  padding: 10px;
+  border: 1px dashed var(--vc-border-strong);
+  border-radius: var(--vc-radius);
+  background: var(--vc-bg-inset);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vc-text-muted);
+  text-align: center;
+}
+
+.vc-thumb-drop:hover {
+  border-color: var(--vc-accent);
+  color: var(--vc-text);
+}
+
+.vc-thumb-drop img {
+  max-width: 100%;
+  max-height: 84px;
+  border-radius: var(--vc-radius-sm);
+  border: 1px solid var(--vc-border);
+}
+
+.vc-btn--danger {
+  border-color: rgba(248, 113, 113, 0.5);
+  color: var(--vc-bad);
+}
+
+.vc-btn--danger:hover {
+  background: rgba(248, 113, 113, 0.14);
+  border-color: var(--vc-bad);
+}
+
+/* The popup is a fixed 720px surface; keep tables readable inside it. */
+.vc-popup .vc-table td,
+.vc-popup .vc-table th {
+  padding: 6px 8px;
+  font-size: 11px;
+}
+
+/* Injected surfaces: never let YouTube's own CSS leak into the panel. */
+#vc-xray,
+#vc-serp,
+#vc-studio,
+#vc-fab {
+  font-family: var(--vc-font);
+  letter-spacing: normal;
+  text-transform: none;
+  line-height: 1.45;
+}
+
+#vc-xray *,
+#vc-serp *,
+#vc-studio * {
+  box-sizing: border-box;
+}
+
+#vc-xray a,
+#vc-serp a {
+  color: var(--vc-accent);
+}
+
+#vc-serp {
+  margin: 0 0 12px;
+}

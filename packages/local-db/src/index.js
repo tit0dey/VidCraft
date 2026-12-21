@@ -37,8 +37,8 @@
       indexes: ['channelId'],
       columns: [
         'videoId', 'title', 'channelId', 'channelName', 'views', 'likes', 'comments',
-        'durationSeconds', 'publishDate', 'daysSincePublish', 'vph', 'outlierMultiplier',
-        'seoScore', 'thumbnailScore', 'source', 'updatedAt'
+        'durationSeconds', 'tags', 'hashtags', 'publishDate', 'daysSincePublish', 'vph',
+        'outlierMultiplier', 'seoScore', 'thumbnailScore', 'source', 'updatedAt'
       ]
     },
     keywords: {
@@ -60,11 +60,13 @@
     },
     ideas: {
       keyPath: 'id',
+      generatedKey: true,
       indexes: ['status'],
       columns: ['id', 'keyword', 'title', 'angle', 'score', 'status', 'notes', 'createdAt', 'updatedAt']
     },
     thumbnails: {
       keyPath: 'id',
+      generatedKey: true,
       indexes: ['videoId'],
       columns: [
         'id', 'videoId', 'label', 'width', 'height', 'meanLuma', 'lumaStddev',
@@ -245,6 +247,11 @@
       var record = {};
       for (var c = 0; c < header.length; c += 1) {
         if (!header[c]) {
+          continue;
+        }
+        // Empty cells are omitted rather than stored as "" so numeric columns
+        // stay numbers and missing data stays distinguishable from zero.
+        if (row[c] === undefined || row[c] === '') {
           continue;
         }
         record[header[c]] = coerce(row[c]);
@@ -529,7 +536,12 @@
       async put(name, record) {
         var def = storeDef(name);
         var prepared = Object.assign({}, record);
-        if (prepared[def.keyPath] === undefined || prepared[def.keyPath] === null || prepared[def.keyPath] === '') {
+        var keyMissing =
+          prepared[def.keyPath] === undefined || prepared[def.keyPath] === null || prepared[def.keyPath] === '';
+        if (keyMissing) {
+          if (!def.generatedKey) {
+            throw new Error('record for ' + name + ' is missing its key "' + def.keyPath + '"');
+          }
           prepared[def.keyPath] = idFactory();
         }
         prepared.updatedAt = timestamp();
@@ -697,9 +709,11 @@
     if (opts.invoke) {
       return createStore({ adapter: createSqliteAdapter({ invoke: opts.invoke }), now: opts.now, idFactory: opts.idFactory });
     }
-    if (opts.indexedDB || typeof indexedDB !== 'undefined') {
+    var globalIdb = typeof indexedDB !== 'undefined' ? indexedDB : null;
+    var chosen = opts.indexedDB === undefined ? globalIdb : opts.indexedDB;
+    if (chosen) {
       return createStore({
-        adapter: createIndexedDbAdapter({ indexedDB: opts.indexedDB, name: opts.name }),
+        adapter: createIndexedDbAdapter({ indexedDB: chosen, name: opts.name }),
         now: opts.now,
         idFactory: opts.idFactory
       });

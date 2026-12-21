@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>VidCraft — local-first YouTube studio</title>
+    <link rel="stylesheet" href="vendor/theme.css" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="vc-root vc-popup">
+    <header class="vc-popup__header">
+      <div class="vc-row">
+        <span class="vc-xray__brand">VidCraft</span>
+        <span class="vc-badge" id="engine-badge" title="Active local AI tier">detecting…</span>
+      </div>
+      <div class="vc-row">
+        <span class="vc-faint vc-mono" id="store-summary">—</span>
+        <button class="vc-btn vc-btn--sm vc-btn--ghost" id="btn-refresh" type="button" title="Refresh dashboard">⟳</button>
+      </div>
+    </header>
+
+    <nav class="vc-tabs" role="tablist" aria-label="VidCraft sections">
+      <button class="vc-tab" role="tab" id="tab-overview" aria-selected="true" aria-controls="panel-overview" data-panel="overview" type="button">Overview</button>
+      <button class="vc-tab" role="tab" id="tab-keywords" aria-selected="false" aria-controls="panel-keywords" data-panel="keywords" type="button">Keywords</button>
+      <button class="vc-tab" role="tab" id="tab-ideas" aria-selected="false" aria-controls="panel-ideas" data-panel="ideas" type="button">Ideas</button>
+      <button class="vc-tab" role="tab" id="tab-thumbnails" aria-selected="false" aria-controls="panel-thumbnails" data-panel="thumbnails" type="button">Thumbnails</button>
+      <button class="vc-tab" role="tab" id="tab-competitors" aria-selected="false" aria-controls="panel-competitors" data-panel="competitors" type="button">Competitors</button>
+      <button class="vc-tab" role="tab" id="tab-data" aria-selected="false" aria-controls="panel-data" data-panel="data" type="button">Data &amp; AI</button>
+    </nav>
+
+    <main class="vc-popup__main">
+      <!-- Overview -->
+      <section class="vc-panel" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">
+        <div class="vc-grid" id="overview-kpis"></div>
+        <div class="vc-card">
+          <div class="vc-card__head">
+            <h3 class="vc-card__title">Recently tracked videos</h3>
+            <button class="vc-btn vc-btn--sm" id="btn-export-videos" type="button">Export CSV</button>
+          </div>
+          <div class="vc-scroll">
+            <table class="vc-table" id="videos-table">
+              <thead>
+                <tr>
+                  <th>Title</th>
+                  <th>Views</th>
+                  <th>VPH</th>
+                  <th>SEO</th>
+                  <th>Outlier</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="vc-card">
+          <div class="vc-card__head"><h3 class="vc-card__title">How VidCraft works</h3></div>
+          <ul class="vc-list" id="how-list">
+            <li>Open any YouTube video: the X-Ray panel computes VPH, outlier multiplier, a 100-point SEO audit and a pixel-level thumbnail audit.</li>
+            <li>Search YouTube: VidCraft scores the query with live autocomplete breadth and the real top-20 SERP.</li>
+            <li>Everything stays in your browser. No account, no API key, no upload.</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- Keywords -->
+      <section class="vc-panel" id="panel-keywords" role="tabpanel" aria-labelledby="tab-keywords" hidden>
+        <form class="vc-card vc-stack" id="keyword-form">
+          <label class="vc-label" for="keyword-input">Seed keyword</label>
+          <div class="vc-row">
+            <input class="vc-input" id="keyword-input" type="text" placeholder="e.g. rust gui tutorial" autocomplete="off" />
+            <button class="vc-btn vc-btn--primary" id="btn-analyze" type="submit">Analyze</button>
+          </div>
+          <div class="vc-chips" id="keyword-preview"></div>
+          <p class="vc-faint" id="keyword-status" style="margin:0">Reads live autocomplete (A–Z) and the top-20 SERP. Nothing is uploaded.</p>
+        </form>
+        <div class="vc-card" id="keyword-result-card" hidden>
+          <div class="vc-card__head">
+            <h3 class="vc-card__title" id="keyword-result-title">Opportunity</h3>
+            <span class="vc-mono" id="keyword-result-score"></span>
+          </div>
+          <div id="keyword-result-body"></div>
+        </div>
+        <div class="vc-card">
+          <div class="vc-card__head">
+            <h3 class="vc-card__title">Saved keywords</h3>
+            <button class="vc-btn vc-btn--sm" id="btn-export-keywords" type="button">Export CSV</button>
+          </div>
+          <div class="vc-scroll">
+            <table class="vc-table" id="keywords-table">
+              <thead>
+                <tr>
+                  <th>Keyword</th>
+                  <th>Demand</th>
+                  <th>Comp.</th>
+                  <th>Opp.</th>
+                  <th>Verdict</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Ideas -->
+      <section class="vc-panel" id="panel-ideas" role="tabpanel" aria-labelledby="tab-ideas" hidden>
+        <div class="vc-card vc-stack">
+          <label class="vc-label" for="ideas-keyword">Topic</label>
+          <div class="vc-row">
+            <input class="vc-input" id="ideas-keyword" type="text" placeholder="e.g. sourdough for beginners" autocomplete="off" />
+            <button class="vc-btn vc-btn--primary" id="btn-generate-ideas" type="button">Generate</button>
+          </div>
+          <div class="vc-row" style="flex-wrap:wrap">
+            <button class="vc-btn vc-btn--sm" id="btn-ask-model" type="button">Ask local model</button>
+            <span class="vc-faint" id="ideas-source">Instant Coach is always available offline.</span>
+          </div>
+          <div id="model-output" class="vc-model-output" hidden></div>
+        </div>
+        <div class="vc-card" id="ideas-card" hidden>
+          <div class="vc-card__head"><h3 class="vc-card__title">Title ideas</h3></div>
+          <div id="title-ideas" class="vc-stack"></div>
+          <hr class="vc-hr" />
+          <div class="vc-card__head"><h3 class="vc-card__title">Tags</h3></div>
+          <div id="tag-ideas" class="vc-chips"></div>
+          <hr class="vc-hr" />
+          <div class="vc-card__head">
+            <h3 class="vc-card__title">Chapter outline</h3>
+            <button class="vc-btn vc-btn--sm" id="btn-copy-outline" type="button">Copy</button>
+          </div>
+          <pre class="vc-outline" id="outline-text"></pre>
+          <div class="vc-row" style="margin-top:8px">
+            <button class="vc-btn vc-btn--sm vc-btn--primary" id="btn-save-idea" type="button">Save best idea</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Thumbnails -->
+      <section class="vc-panel" id="panel-thumbnails" role="tabpanel" aria-labelledby="tab-thumbnails" hidden>
+        <div class="vc-card vc-stack">
+          <p class="vc-faint" style="margin:0">Drop two thumbnails to compare them on the same 100-point scale. Analysis happens in this popup; the images never leave your device.</p>
+          <div class="vc-row">
+            <label class="vc-thumb-drop">
+              <input type="file" accept="image/*" id="thumb-a" hidden />
+              <span>A: choose image</span>
+              <img id="thumb-a-preview" alt="Thumbnail A preview" hidden />
+            </label>
+            <label class="vc-thumb-drop">
+              <input type="file" accept="image/*" id="thumb-b" hidden />
+              <span>B: choose image</span>
+              <img id="thumb-b-preview" alt="Thumbnail B preview" hidden />
+            </label>
+          </div>
+          <div class="vc-grid" id="thumb-compare"></div>
+          <p class="vc-faint" id="thumb-verdict" style="margin:0"></p>
+        </div>
+      </section>
+
+      <!-- Competitors -->
+      <section class="vc-panel" id="panel-competitors" role="tabpanel" aria-labelledby="tab-competitors" hidden>
+        <form class="vc-card vc-stack" id="competitor-form">
+          <label class="vc-label" for="competitor-input">Channel handle or URL</label>
+          <div class="vc-row">
+            <input class="vc-input" id="competitor-input" type="text" placeholder="@mkbhd or https://youtube.com/@mkbhd" autocomplete="off" />
+            <button class="vc-btn vc-btn--primary" id="btn-add-competitor" type="submit">Track</button>
+          </div>
+          <p class="vc-faint" id="competitor-status" style="margin:0">Reads the public channel page. No API key.</p>
+        </form>
+        <div class="vc-card">
+          <div class="vc-card__head">
+            <h3 class="vc-card__title">Tracked channels</h3>
+            <button class="vc-btn vc-btn--sm" id="btn-export-competitors" type="button">Export CSV</button>
+          </div>
+          <div class="vc-scroll">
+            <table class="vc-table" id="competitors-table">
+              <thead>
+                <tr>
+                  <th>Channel</th>
+                  <th>Subs</th>
+                  <th>Median views</th>
+                  <th>Median VPH</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Data -->
+      <section class="vc-panel" id="panel-data" role="tabpanel" aria-labelledby="tab-data" hidden>
+        <div class="vc-card vc-stack">
+          <div class="vc-card__head"><h3 class="vc-card__title">Local AI engine</h3></div>
+          <div id="engine-detail" class="vc-stack"></div>
+          <div class="vc-row">
+            <label class="vc-label" for="ai-tier">Preferred tier</label>
+            <select class="vc-select" id="ai-tier">
+              <option value="auto">Auto (best available)</option>
+              <option value="builtin">On-device model only</option>
+              <option value="runtime">Local model server</option>
+              <option value="instant">Instant Coach only</option>
+            </select>
+          </div>
+          <div class="vc-row">
+            <label class="vc-label" for="local-endpoint">Local endpoint</label>
+            <input class="vc-input" id="local-endpoint" type="text" placeholder="http://127.0.0.1:11434" autocomplete="off" />
+          </div>
+          <div class="vc-row">
+            <label class="vc-label" for="local-model">Model</label>
+            <input class="vc-input" id="local-model" type="text" placeholder="llama3.2" autocomplete="off" />
+          </div>
+        </div>
+
+        <div class="vc-card vc-stack">
+          <div class="vc-card__head"><h3 class="vc-card__title">On-page features</h3></div>
+          <label class="vc-switch"><input type="checkbox" id="set-overlay" /> X-Ray sidebar on watch pages</label>
+          <label class="vc-switch"><input type="checkbox" id="set-badges" /> Outlier badges in feeds</label>
+          <label class="vc-switch"><input type="checkbox" id="set-serp" /> Opportunity card on search</label>
+          <label class="vc-switch"><input type="checkbox" id="set-mobile" /> Mobile drawer and button</label>
+          <div class="vc-row">
+            <label class="vc-label" for="set-language">Autocomplete language</label>
+            <select class="vc-select" id="set-language">
+              <option value="en">English</option>
+              <option value="es">Español</option>
+              <option value="pt">Português</option>
+              <option value="hi">हिन्दी</option>
+              <option value="de">Deutsch</option>
+              <option value="fr">Français</option>
+              <option value="ja">日本語</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="vc-card vc-stack">
+          <div class="vc-card__head"><h3 class="vc-card__title">Your data</h3></div>
+          <div class="vc-row" style="flex-wrap:wrap">
+            <button class="vc-btn vc-btn--sm" id="btn-export-json" type="button">Export all (JSON)</button>
+            <label class="vc-btn vc-btn--sm">Import JSON<input type="file" id="import-json" accept="application/json" hidden /></label>
+            <button class="vc-btn vc-btn--sm" id="btn-clear-cache" type="button">Clear autocomplete cache</button>
+            <button class="vc-btn vc-btn--sm vc-btn--danger" id="btn-wipe" type="button">Delete all local data</button>
+          </div>
+          <p class="vc-faint" id="data-status" style="margin:0"></p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="vc-popup__footer">
+      <span class="vc-faint">VidCraft v1.0.0 · MIT · local-first</span>
+      <span class="vc-faint"><a href="https://github.com/tit0dey/VidCraft" target="_blank" rel="noopener">Source</a></span>
+    </footer>
+
+    <script src="vendor/yt-parser.js"></script>
+    <script src="vendor/local-db.js"></script>
+    <script src="vendor/charts.js"></script>
+    <script src="vendor/ai-engine.js"></script>
+    <script src="scoring.js"></script>
+    <script src="local-db.js"></script>
+    <script src="yt-parser.js"></script>
+    <script src="ai-local.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>
