@@ -1,0 +1,83 @@
+name: Release
+
+# Tag-driven: `git tag v1.0.0 && git push origin v1.0.0` publishes the browser
+# archives plus native installers for Windows, macOS and Linux, all built from
+# the same commit by the same scripts contributors run locally.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  extension:
+    name: Extension archives
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Verify (vendor, goldens, tests, validators)
+        run: npm run check
+      - name: Build archives
+        run: node scripts/package-extension.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vidcraft-extension
+          path: dist/*.zip
+          if-no-files-found: error
+      - name: Attach archives to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+
+  desktop:
+    name: Desktop (${{ matrix.platform }})
+    needs: extension
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+          - platform: macos-latest
+          - platform: windows-latest
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/app-tauri/src-tauri
+      - name: Linux desktop dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf libayatana-appindicator3-dev
+      - name: Build and publish installers
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/app-tauri
+          tagName: ${{ github.ref_name }}
+          releaseName: VidCraft ${{ github.ref_name }}
+          releaseBody: |
+            VidCraft ${{ github.ref_name }} — the free, local-first YouTube growth studio.
+
+            **Browser:** unzip `vidcraft-chrome-*.zip` and load it unpacked (Chrome, Brave, Edge, Arc, Opera) or `vidcraft-firefox-*.zip` via `about:debugging`.
+            **Desktop:** use the installer for your platform below.
+            **Android:** build from source with `cargo tauri android build --apk` (see docs/BUILD.md).
+
+            No API keys, no accounts, no telemetry. MIT licensed.
+          releaseDraft: false
+          prerelease: false

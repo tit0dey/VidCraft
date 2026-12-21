@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security report
+    url: https://github.com/tit0dey/VidCraft/security/advisories/new
+    about: Please report vulnerabilities privately, never in a public issue.
+  - name: Question or discussion
+    url: https://github.com/tit0dey/VidCraft/discussions
+    about: Ask for help, share a workflow, or propose an idea before filing.

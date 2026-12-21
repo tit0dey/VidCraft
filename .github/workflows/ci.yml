@@ -104,6 +104,36 @@ jobs:
             git push origin HEAD:${{ github.ref_name }}
           fi
 
+  web:
+    name: Extension + shared JS (tests, validation, archives)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Vendored copies in sync
+        run: node scripts/vendor.mjs --check
+      - name: Golden fixtures in sync
+        run: node scripts/gen-golden.mjs --check
+      - name: Icons reproducible
+        run: |
+          node scripts/gen-icons.mjs
+          git diff --exit-code -- apps/extension/icons apps/app-tauri/src-tauri/icons assets
+      - name: Unit tests
+        run: npm test
+      - name: Extension validation
+        run: node scripts/validate-extension.mjs
+      - name: Desktop shell validation
+        run: node scripts/validate-app.mjs
+      - name: Build store archives
+        run: node scripts/package-extension.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vidcraft-extension
+          path: dist/*.zip
+          if-no-files-found: error
+
   wasm:
     name: wasm32 build (wasm-bindgen bridge)
     runs-on: ubuntu-latest

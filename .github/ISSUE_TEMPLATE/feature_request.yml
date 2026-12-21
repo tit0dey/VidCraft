@@ -1,0 +1,57 @@
+name: Feature request
+description: Suggest a capability, a metric or a translation
+title: "[feat] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        VidCraft has three hard rules. Requests that need an API key, a backend,
+        telemetry or invented numbers cannot be accepted — say how your idea
+        works within them.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Metric or formula
+        - Keyword research
+        - Thumbnail analysis
+        - Local AI / coaching
+        - Dashboard UX
+        - Desktop or Android app
+        - Import/export or data model
+        - Accessibility or internationalisation
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe the workflow today and where it hurts.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How would it work with zero API keys, zero backend and only observable data?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Including "do nothing" and the paid-tool equivalent.
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Project rules
+      options:
+        - label: This needs no API key and no paid service
+          required: true
+        - label: This needs no backend and adds no telemetry
+          required: true
+        - label: Any metric involved can be computed from observable data
+          required: true
