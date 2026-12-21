@@ -30,7 +30,7 @@
     "apps/extension"
   ],
   "scripts": {
-    "test": "node --test packages/yt-parser/test packages/ai-engine/test packages/local-db/test packages/ui/test apps/extension/test",
+    "test": "node --test \"packages/**/test/*.test.js\" \"apps/extension/test/*.test.js\"",
     "test:scoring": "node --test apps/extension/test/scoring.test.js",
     "test:golden": "node scripts/gen-golden.mjs --check",
     "vendor": "node scripts/vendor.mjs",
@@ -38,9 +38,10 @@
     "extension:validate": "node scripts/validate-extension.mjs",
     "extension:zip": "node scripts/package-extension.mjs",
     "icons": "node scripts/gen-icons.mjs",
-    "check": "npm run vendor:check && npm run test:golden && npm test && npm run extension:validate",
+    "check": "npm run vendor:check && npm run test:golden && npm test && npm run extension:validate && npm run app:validate",
     "rust:check": "cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
     "build": "npm run check && npm run rust:check",
-    "package": "npm run extension:zip"
+    "package": "npm run extension:zip",
+    "app:validate": "node scripts/validate-app.mjs"
   }
 }
