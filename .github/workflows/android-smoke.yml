@@ -1,0 +1,93 @@
+name: Android smoke (temporary)
+
+# Temporary validation workflow for the release `android` job. It is deleted
+# before merge; it exists so the APK pipeline can be exercised on a branch
+# instead of discovering breakage on a public tag.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  android:
+    name: Android (APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Android NDK
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r26d
+          add-to-path: true
+      - name: Rust toolchain for Android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/app-tauri/src-tauri
+      - name: Install Tauri CLI
+        run: |
+          if ! command -v cargo-tauri >/dev/null 2>&1; then
+            cargo install tauri-cli --version "^2" --locked
+          fi
+          cargo tauri --version
+      - name: Initialise the Android project
+        working-directory: apps/app-tauri
+        env:
+          NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: cargo tauri android init --ci
+      - name: Build APK (arm64-v8a)
+        working-directory: apps/app-tauri
+        env:
+          NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: cargo tauri android build --apk --target aarch64
+      - name: Align and sign the APK
+        run: |
+          set -euo pipefail
+          version="0.0.0-smoke"
+          build_tools="$(ls -d "${ANDROID_HOME}/build-tools"/*/ | sort -V | tail -1)"
+          echo "build tools: ${build_tools}"
+          unsigned="$(find apps/app-tauri/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -print -quit)"
+          if [ -z "${unsigned}" ]; then
+            echo "::error::no APK produced by cargo tauri android build"
+            find apps/app-tauri/src-tauri/gen/android/app/build/outputs -maxdepth 4 -type d || true
+            exit 1
+          fi
+          echo "unsigned APK: ${unsigned}"
+          mkdir -p artifacts
+          keytool -genkeypair -noprompt -keystore keystore.jks -alias vidcraft \
+            -keyalg RSA -keysize 3072 -validity 10000 \
+            -storepass vidcraft-ci -keypass vidcraft-ci \
+            -dname "CN=VidCraft CI, OU=Build, O=VidCraft Contributors, C=US"
+          "${build_tools}zipalign" -f -p 4 "${unsigned}" artifacts/aligned.apk
+          "${build_tools}apksigner" sign \
+            --ks keystore.jks \
+            --ks-pass "pass:vidcraft-ci" \
+            --ks-key-alias vidcraft \
+            --key-pass "pass:vidcraft-ci" \
+            --out "artifacts/VidCraft-${version}-arm64.apk" \
+            artifacts/aligned.apk
+          rm -f artifacts/aligned.apk keystore.jks
+          "${build_tools}apksigner" verify --print-certs "artifacts/VidCraft-${version}-arm64.apk" | head -5
+          ls -lh artifacts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vidcraft-android-smoke
+          path: artifacts/*.apk
+          if-no-files-found: error
