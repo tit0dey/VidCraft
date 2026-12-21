@@ -1,0 +1,12 @@
+{
+  "name": "@vidcraft/ai-engine",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Three-tier zero-API local AI router: built-in model, local runtime, WebGPU ranker, deterministic coach.",
+  "main": "src/index.js",
+  "files": ["src"],
+  "scripts": {
+    "test": "node --test test"
+  }
+}

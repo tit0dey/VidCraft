@@ -1,0 +1,12 @@
+{
+  "name": "@vidcraft/local-db",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Local-first storage for VidCraft: IndexedDB / SQLite adapters with RFC-4180 CSV and JSON export.",
+  "main": "src/index.js",
+  "files": ["src"],
+  "scripts": {
+    "test": "node --test test"
+  }
+}

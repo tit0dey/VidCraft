@@ -1,0 +1,12 @@
+{
+  "name": "@vidcraft/yt-parser",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Zero-API YouTube page parser: watch, search, channel, Shorts, transcripts and Studio tables.",
+  "main": "src/index.js",
+  "files": ["src"],
+  "scripts": {
+    "test": "node --test test"
+  }
+}
