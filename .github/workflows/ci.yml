@@ -71,6 +71,34 @@ jobs:
           fi
           exit $status
 
+  format:
+    name: Auto-format Rust (commit-level opt-in)
+    # Push a commit whose message contains [fmt] and this job normalises the
+    # whole Rust workspace, then commits the result back to the same branch.
+    if: contains(github.event.head_commit.message, '[fmt]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Format and commit
+        shell: bash
+        run: |
+          cargo fmt --all
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet; then
+            echo "already formatted"
+          else
+            git commit -am "style: cargo fmt [skip ci]"
+            git push origin HEAD:${{ github.ref_name }}
+          fi
+
   wasm:
     name: wasm32 build (wasm-bindgen bridge)
     runs-on: ubuntu-latest
