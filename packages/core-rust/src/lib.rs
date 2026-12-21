@@ -84,27 +84,6 @@ pub fn grade(score: f64) -> &'static str {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn grades_are_ordered() {
-        assert_eq!(grade(100.0), "S");
-        assert_eq!(grade(90.0), "S");
-        assert_eq!(grade(80.0), "A");
-        assert_eq!(grade(65.0), "B");
-        assert_eq!(grade(50.0), "C");
-        assert_eq!(grade(49.99), "D");
-        assert_eq!(grade(f64::NAN), "D");
-    }
-
-    #[test]
-    fn version_is_v1() {
-        assert_eq!(VERSION, "1.0.0");
-    }
-}
-
 /// wasm-bindgen surface, compiled only with `--features wasm`.
 ///
 /// The exports are deliberately flat and numeric (arrays in, arrays out) so the
@@ -336,5 +315,26 @@ mod wasm {
             i += 3;
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grades_are_ordered() {
+        assert_eq!(grade(100.0), "S");
+        assert_eq!(grade(90.0), "S");
+        assert_eq!(grade(80.0), "A");
+        assert_eq!(grade(65.0), "B");
+        assert_eq!(grade(50.0), "C");
+        assert_eq!(grade(49.99), "D");
+        assert_eq!(grade(f64::NAN), "D");
+    }
+
+    #[test]
+    fn version_is_v1() {
+        assert_eq!(VERSION, "1.0.0");
     }
 }

@@ -91,13 +91,6 @@ fn has_digit(s: &str) -> bool {
     s.chars().any(|c| c.is_ascii_digit())
 }
 
-fn contains_ci(haystack: &str, needle: &str) -> bool {
-    if needle.is_empty() {
-        return false;
-    }
-    haystack.to_lowercase().contains(&needle.to_lowercase())
-}
-
 /// Parses a leading `mm:ss` (or `m:ss`) chapter marker into total seconds.
 fn parse_timestamp_marker(s: &str) -> Option<u32> {
     let chars: Vec<char> = s.chars().collect();
@@ -275,9 +268,7 @@ pub fn tags_score(tags: &[String]) -> f64 {
         0.0
     } else if (8..=15).contains(&n) {
         7.0
-    } else if (5..=7).contains(&n) {
-        5.0
-    } else if (16..=25).contains(&n) {
+    } else if (5..=7).contains(&n) || (16..=25).contains(&n) {
         5.0
     } else if n <= 4 {
         3.0
