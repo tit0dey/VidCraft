@@ -30,7 +30,7 @@
     "apps/extension"
   ],
   "scripts": {
-    "test": "node --test \"packages/**/test/*.test.js\" \"apps/extension/test/*.test.js\"",
+    "test": "node scripts/run-tests.mjs",
     "test:scoring": "node --test apps/extension/test/scoring.test.js",
     "test:golden": "node scripts/gen-golden.mjs --check",
     "vendor": "node scripts/vendor.mjs",
