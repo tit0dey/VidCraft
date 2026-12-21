@@ -338,7 +338,10 @@ mod tests {
 
     #[test]
     fn export_names_cannot_escape_the_directory() {
-        assert_eq!(safe_file_name("../../etc/passwd"), "_________etc_passwd");
+        // Separators become underscores and leading dots are trimmed, so the
+        // result cannot leave the exports directory.
+        assert_eq!(safe_file_name("../../etc/passwd"), "_.._etc_passwd");
+        assert!(!safe_file_name("../../etc/passwd").contains('/'));
         assert_eq!(safe_file_name("vidcraft-export-2026-01-01.json"), "vidcraft-export-2026-01-01.json");
         assert_eq!(safe_file_name(".."), "vidcraft-export.txt");
         assert_eq!(safe_file_name(""), "vidcraft-export.txt");

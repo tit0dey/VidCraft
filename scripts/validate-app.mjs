@@ -74,6 +74,7 @@ for (const permission of capability.permissions || []) {
   }
 }
 
+const BUNDLE_FORMATS = ['msi', 'nsis', 'app', 'dmg', 'deb', 'rpm', 'appimage', 'updater'];
 const csp = conf.app.security?.csp || '';
 if (!csp) {
   fail('app.security.csp must be set');
@@ -85,10 +86,15 @@ if (!/script-src 'self'/.test(csp)) {
   fail("CSP must restrict scripts to 'self'");
 }
 
-const expectedTargets = ['msi', 'nsis', 'dmg', 'appimage', 'deb'];
-for (const target of expectedTargets) {
-  if (!(conf.bundle.targets || []).includes(target)) {
-    fail(`bundle.targets must include "${target}"`);
+// "all" is the portable choice: it builds every bundle format the host
+// supports (msi/nsis on Windows, dmg on macOS, deb/appimage on Linux). Listing
+// them explicitly makes every runner try the other platforms' formats and fail.
+const targets = conf.bundle.targets;
+if (targets !== 'all') {
+  if (!Array.isArray(targets) || targets.length === 0) {
+    fail('bundle.targets must be "all" or a non-empty array');
+  } else if (targets.some((target) => !BUNDLE_FORMATS.includes(target))) {
+    fail(`bundle.targets contains an unknown format: ${targets.join(', ')}`);
   }
 }
 for (const icon of conf.bundle.icon || []) {

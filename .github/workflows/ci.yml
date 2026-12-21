@@ -134,6 +134,37 @@ jobs:
           path: dist/*.zip
           if-no-files-found: error
 
+  shell:
+    name: Tauri shell (cargo test)
+    # The GUI crate is excluded from the Rust workspace so `cargo test
+    # --workspace` stays headless, which means it needs its own job. This also
+    # runs `tauri-build` + `generate_context!`, so an invalid tauri.conf.json,
+    # CSP typo or missing bundle icon fails here instead of at release time.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/app-tauri/src-tauri
+      - name: Linux webview dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf libayatana-appindicator3-dev
+      - name: Cargo test
+        shell: bash
+        run: |
+          set +e
+          cargo test --all-targets --manifest-path apps/app-tauri/src-tauri/Cargo.toml > /tmp/shell.log 2>&1
+          status=$?
+          if [ $status -ne 0 ]; then
+            sed -i 's/\x1b\[[0-9;]*m//g' /tmp/shell.log
+            grep -E "^(error|warning)(\[|:)" -A 6 /tmp/shell.log | head -120 | sed 's/^/::error::shell: /' || true
+            tail -40 /tmp/shell.log | sed 's/^/::error::shell-tail: /' || true
+          fi
+          exit $status
+
   wasm:
     name: wasm32 build (wasm-bindgen bridge)
     runs-on: ubuntu-latest
