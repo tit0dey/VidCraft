@@ -44,6 +44,10 @@ const conf = JSON.parse(read(join(rustDir, 'tauri.conf.json')));
 const cargo = read(join(rustDir, 'Cargo.toml'));
 const lib = read(join(rustDir, 'src/lib.rs'));
 const mainRs = read(join(rustDir, 'src/main.rs'));
+const rustSources = walk(join(rustDir, 'src'))
+  .filter((file) => file.endsWith('.rs'))
+  .map((file) => read(file))
+  .join('\n');
 
 if (conf.productName !== 'VidCraft') {
   fail(`productName must be "VidCraft" (found "${conf.productName}")`);
@@ -120,7 +124,9 @@ if (!mainRs.includes('vidcraft_lib::run()')) {
 
 /* ------------------------------------------------------------------ commands */
 
-const commands = [...lib.matchAll(/#\[tauri::command\][\s\S]*?pub (?:async )?fn ([a-z0-9_]+)/g)].map((match) => match[1]);
+const commands = [...rustSources.matchAll(/#\[tauri::command\][\s\S]*?pub (?:async )?fn ([a-z0-9_]+)/g)].map(
+  (match) => match[1]
+);
 if (commands.length === 0) {
   fail('lib.rs defines no #[tauri::command] functions');
 }
@@ -128,9 +134,10 @@ const handlerBlock = /generate_handler!\[([\s\S]*?)\]/.exec(lib);
 if (!handlerBlock) {
   fail('lib.rs must register its commands with generate_handler!');
 } else {
+  // Entries may be bare (`greet`) or module-qualified (`commands::greet`).
   const registered = handlerBlock[1]
     .split(',')
-    .map((entry) => entry.trim())
+    .map((entry) => entry.trim().split('::').pop())
     .filter(Boolean);
   for (const command of commands) {
     if (!registered.includes(command)) {

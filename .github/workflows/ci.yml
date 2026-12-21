@@ -160,7 +160,7 @@ jobs:
           status=$?
           if [ $status -ne 0 ]; then
             sed -i 's/\x1b\[[0-9;]*m//g' /tmp/shell.log
-            grep -E "^(error|warning)(\[|:)" -A 6 /tmp/shell.log | head -120 | sed 's/^/::error::shell: /' || true
+            grep -E "^(error|warning)(\[|:)|previous definition|defined here|--> src/" -A 3 /tmp/shell.log | head -160 | sed 's/^/::error::shell: /' || true
             tail -40 /tmp/shell.log | sed 's/^/::error::shell-tail: /' || true
           fi
           exit $status
