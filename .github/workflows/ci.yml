@@ -30,13 +30,46 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
       - name: Format
-        run: cargo fmt --all -- --check
+        shell: bash
+        run: |
+          set +e
+          cargo fmt --all -- --check > /tmp/fmt.log 2>&1
+          status=$?
+          if [ $status -ne 0 ]; then
+            head -40 /tmp/fmt.log | sed 's/^/::error::cargo fmt: /'
+            echo "::error::Formatting drift detected. Run the 'Auto-format Rust' workflow or 'cargo fmt --all' locally."
+          fi
+          exit $status
       - name: Clippy (deny warnings)
-        run: cargo clippy --workspace --all-targets -- -D warnings -A clippy::too_many_arguments
+        shell: bash
+        run: |
+          set +e
+          cargo clippy --workspace --all-targets -- -D warnings -A clippy::too_many_arguments > /tmp/clippy.log 2>&1
+          status=$?
+          if [ $status -ne 0 ]; then
+            grep -E "^(error|warning)(\[|:)" -A 4 /tmp/clippy.log | head -80 | sed 's/^/::error::clippy: /'
+          fi
+          exit $status
       - name: Tests
-        run: cargo test --workspace --all-targets
+        shell: bash
+        run: |
+          set +e
+          cargo test --workspace --all-targets > /tmp/test.log 2>&1
+          status=$?
+          if [ $status -ne 0 ]; then
+            grep -E "^(error|warning)(\[|:)|^test .* FAILED|panicked at|assertion" -A 4 /tmp/test.log | head -80 | sed 's/^/::error::test: /'
+          fi
+          exit $status
       - name: Docs
-        run: cargo test --workspace --doc
+        shell: bash
+        run: |
+          set +e
+          cargo test --workspace --doc > /tmp/doc.log 2>&1
+          status=$?
+          if [ $status -ne 0 ]; then
+            grep -E "^(error|warning)(\[|:)" -A 4 /tmp/doc.log | head -60 | sed 's/^/::error::doc: /'
+          fi
+          exit $status
 
   wasm:
     name: wasm32 build (wasm-bindgen bridge)
