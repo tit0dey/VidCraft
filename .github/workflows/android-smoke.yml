@@ -4,6 +4,10 @@ name: Android smoke (temporary)
 # before merge; it exists so the APK pipeline can be exercised on a branch
 # instead of discovering breakage on a public tag.
 on:
+  # workflow_dispatch needs the file on the default branch; a branch-scoped push
+  # trigger lets this run from the feature branch that introduced it.
+  push:
+    branches: ["arena/91d95f63-vidcraft"]
   workflow_dispatch:
 
 permissions:
