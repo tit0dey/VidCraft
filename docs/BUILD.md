@@ -45,8 +45,10 @@ on Linux — configured in `src-tauri/tauri.conf.json`.
 Linux needs `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev`,
 `patchelf` and `libayatana-appindicator3-dev`.
 
-The Rust bridge is intentionally tiny (four commands). `cargo test` inside
-`apps/app-tauri/src-tauri` covers URL policy, base64 and export-name safety.
+The Rust bridge is intentionally tiny (four commands) and lives in
+`src-tauri/src/commands.rs`. `cargo test` there covers URL policy, base64 and
+export-name safety; the `shell` CI job runs the same tests on every pull request,
+so the shell is never merged uncompiled.
 
 ## Android
 
@@ -80,7 +82,7 @@ art can never drift from its source.
 
 | Workflow | Trigger | Jobs |
 | --- | --- | --- |
-| `ci.yml` | every push and PR | `rust` (fmt, clippy, tests, docs), `web` (vendor, goldens, icons, tests, validators, archives), `wasm` (core for `wasm32-unknown-unknown`), `format` (opt-in `[fmt]` auto-commit) |
+| `ci.yml` | every push and PR | `rust` (fmt, clippy, tests, docs), `web` (vendor, goldens, icons, tests, validators, archives), `shell` (Tauri crate: `cargo test` + config/CSP/icon validation through `tauri-build`), `wasm` (core for `wasm32-unknown-unknown`), `format` (opt-in `[fmt]` auto-commit) |
 | `release.yml` | tag `v*` | extension archives + desktop matrix via `tauri-action` |
 
 CI never installs npm dependencies, because there are none.
