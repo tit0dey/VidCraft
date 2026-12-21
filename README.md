@@ -117,13 +117,17 @@ cargo tauri build        # .msi, .exe, .dmg, .AppImage, .deb
 
 ### Android APK
 
+Download `VidCraft-<version>-arm64.apk` from [Releases](https://github.com/tit0dey/VidCraft/releases) — CI builds and signs it on every tag (arm64-v8a, i.e. every 64-bit ARM phone). Enable "install unknown apps" for your browser/file manager, open the APK, done.
+
+Building it yourself, including other ABIs:
+
 ```bash
-# one-time: Rust Android targets + Android SDK/NDK, then
-cargo tauri android init
-cargo tauri android build --apk
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+cargo tauri android init                      # needs Android SDK + NDK, JDK 17
+cargo tauri android build --apk --target aarch64
 ```
 
-The generated project lands in `apps/app-tauri/src-tauri/gen/android` and is git-ignored, exactly as Tauri intends. Details in [docs/BUILD.md](docs/BUILD.md).
+The generated project lands in `apps/app-tauri/src-tauri/gen/android` and is git-ignored, exactly as Tauri intends. Details, including CI signing, in [docs/BUILD.md](docs/BUILD.md).
 
 ---
 

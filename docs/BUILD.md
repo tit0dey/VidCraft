@@ -60,6 +60,24 @@ cargo tauri android build --apk # or --aab for Play
 
 `src-tauri/gen/` is generated, never edited by hand and never committed.
 
+### Android builds in CI
+
+The `android` job in `.github/workflows/release.yml` runs on every tag:
+
+1. `actions/setup-java` (JDK 17) + `android-actions/setup-android` + `nttld/setup-ndk` (r26d)
+2. `cargo tauri android init --ci` (the generated project is git-ignored, so CI creates it)
+3. `cargo tauri android build --apk --target aarch64`
+4. `zipalign` + `apksigner` from the SDK build-tools, then upload as `VidCraft-<version>-arm64.apk`
+
+Signing has two modes:
+
+| Secrets present | Result |
+| --- | --- |
+| none | a throwaway RSA-3072 key is generated for that run — the APK installs via sideload, but every build has a different signature |
+| `ANDROID_KEY_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, optionally `ANDROID_KEY_PASSWORD` | the real keystore signs the APK, so upgrades install over each other and the artifact is Play-ready (upload the `.aab` with `--aab`) |
+
+Add the keystore as `base64 -w0 release.jks` in the `ANDROID_KEY_BASE64` secret. Only publish a Play build from a key you control.
+
 ## Icons
 
 All artwork is generated from code (`scripts/gen-icons.mjs`): a rounded square
@@ -73,16 +91,16 @@ art can never drift from its source.
 1. `npm run check && npm run rust:check` — everything green locally.
 2. Merge to `main` with CI green on the PR.
 3. `git tag v1.0.0 && git push origin v1.0.0`.
-4. `.github/workflows/release.yml` publishes the browser archives and builds the
-   three desktop installers through `tauri-action`.
-5. Build the APK with `cargo tauri android build --apk` and attach it.
-6. Verify the release assets, then announce.
+4. `.github/workflows/release.yml` publishes the browser archives, builds the
+   three desktop installers through `tauri-action`, and builds + signs the
+   Android APK.
+5. Verify the release assets (9+ files, including `VidCraft-<version>-arm64.apk`), then announce.
 
 ## Continuous integration
 
 | Workflow | Trigger | Jobs |
 | --- | --- | --- |
 | `ci.yml` | every push and PR | `rust` (fmt, clippy, tests, docs), `web` (vendor, goldens, icons, tests, validators, archives), `shell` (Tauri crate: `cargo test` + config/CSP/icon validation through `tauri-build`), `wasm` (core for `wasm32-unknown-unknown`), `format` (opt-in `[fmt]` auto-commit) |
-| `release.yml` | tag `v*` | extension archives + desktop matrix via `tauri-action` |
+| `release.yml` | tag `v*` | extension archives, desktop matrix via `tauri-action`, Android APK via the SDK/NDK job |
 
 CI never installs npm dependencies, because there are none.

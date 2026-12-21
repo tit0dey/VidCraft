@@ -38,6 +38,8 @@ The first public release: a complete, free, local-first YouTube growth studio.
 - Allowlisted native HTTP bridge so YouTube HTML is readable without CORS,
   `vc_fetch_bytes` for thumbnail pixels, and native exports into the app data
   directory.
+- CI builds and signs the Android APK on every tag (`android` release job,
+  SDK + NDK r26d), producing `VidCraft-<version>-arm64.apk`.
 
 **Foundations**
 - `packages/core-rust`: dependency-free scoring core with a 119-case golden
