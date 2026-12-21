@@ -13,6 +13,44 @@ use std::fs;
 use std::time::Duration;
 use tauri::Manager;
 
+/// Cap for HTML/text responses (a watch page is 1-3 MB).
+const MAX_TEXT_BYTES: usize = 16 * 1024 * 1024;
+/// Cap for a single thumbnail download.
+const MAX_IMAGE_BYTES: usize = 6 * 1024 * 1024;
+/// Identifies VidCraft honestly; note that YouTube serves the mobile page to
+/// unknown agents, which the parser handles.
+const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 VidCraft/1.0";
+
+const HTML_HOSTS: [&str; 3] = ["www.youtube.com", "m.youtube.com", "studio.youtube.com"];
+const SUGGEST_HOST: &str = "suggestqueries.google.com";
+const IMAGE_HOSTS: [&str; 2] = ["i.ytimg.com", "yt3.googleusercontent.com"];
+const LOOPBACK_HOSTS: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
+
+/// Result of an allowlisted page request. Field names stay snake_case because
+/// that is exactly what the webview reads (`result.content_type`).
+#[derive(Serialize)]
+pub struct HttpResult {
+    status: u16,
+    body: String,
+    content_type: String,
+}
+
+/// Result of a thumbnail download, base64-encoded for the canvas sampler.
+#[derive(Serialize)]
+pub struct BytesResult {
+    status: u16,
+    base64: String,
+    content_type: String,
+}
+
+/// What the shell reports to the Data & AI tab.
+#[derive(Serialize)]
+pub struct AppInfo {
+    version: String,
+    platform: String,
+    data_dir: String,
+}
+
 /* -------------------------------------------------------------------- *
  * URL policy
  * -------------------------------------------------------------------- */
@@ -234,7 +272,6 @@ pub fn vc_app_info(app: tauri::AppHandle) -> AppInfo {
         data_dir,
     }
 }
-
 
 #[cfg(test)]
 mod tests {
