@@ -21,6 +21,18 @@ const srcDir = join(appDir, 'src');
 const rustDir = join(appDir, 'src-tauri');
 
 const problems = [];
+
+// The v1.1.0 content templates this release deletes. Split so this validator
+// does not itself contain the literals it forbids.
+const BANNED_TEMPLATES = [
+  ['5', 'Mistakes', 'Everyone', 'Makes'].join(' '),
+  ['7', 'Mistakes', 'Everyone', 'Makes'].join(' '),
+  ['I', 'Tested', 'It', 'for', '7', 'Days'].join(' '),
+  ['I', 'Tried', 'It', 'for', '30', 'Days'].join(' '),
+  ['vs.', 'The', 'One', 'Everyone', 'Recommends'].join(' '),
+  ['Competition', '55'].join(' '),
+  ['Potential', '35'].join(' ')
+];
 const fail = (message) => problems.push(message);
 const read = (path) => readFileSync(path, 'utf8');
 
@@ -186,6 +198,12 @@ for (const file of walk(srcDir)) {
   }
 }
 
+for (const requirement of ['vc_ai_chat', 'S.coachMessages', 'S.offlineFacts']) {
+  if (!appJs.includes(requirement)) {
+    fail(`app.js must keep the real model path (${requirement})`);
+  }
+}
+
 const invoked = new Set(
   [...appJs.matchAll(/(?:invoke|requireNative\(\))!?\(\s*'(vc_[a-z0-9_]+)'/g)].map((match) => match[1])
 );
@@ -202,7 +220,8 @@ for (const [, id] of appJs.matchAll(/\$\('([a-zA-Z0-9_-]+)'\)/g)) {
   }
 }
 
-const wiredByClass = /querySelectorAll\('\.nav-item'\)/.test(appJs);
+// The five tabs are wired by delegation on `.tab` + `data-screen`.
+const wiredByClass = /'\.tab'/.test(appJs);
 for (const match of indexHtml.matchAll(/<(button|input|select|form|textarea)\b([^>]*)>/g)) {
   const tag = match[1];
   const attrs = match[2];
@@ -215,7 +234,7 @@ for (const match of indexHtml.matchAll(/<(button|input|select|form|textarea)\b([
     continue;
   }
   const isSubmit = tag === 'button' && /type="submit"/.test(attrs);
-  const isNav = /data-section="/.test(attrs) && wiredByClass;
+  const isNav = /data-screen="/.test(attrs) && wiredByClass;
   const isHiddenFile = tag === 'input' && /type="file"/.test(attrs) && /hidden/.test(attrs);
   if (isSubmit || isNav || isHiddenFile) {
     continue;
@@ -223,20 +242,31 @@ for (const match of indexHtml.matchAll(/<(button|input|select|form|textarea)\b([
   fail(`#${id} in index.html is never wired in app.js (dead control)`);
 }
 
-const navSections = new Set([...indexHtml.matchAll(/data-section="([a-z]+)"/g)].map((match) => match[1]));
+const navSections = new Set([...indexHtml.matchAll(/data-screen="([a-z]+)"/g)].map((match) => match[1]));
 const sectionIds = new Set([...indexHtml.matchAll(/id="section-([a-z]+)"/g)].map((match) => match[1]));
+// Settings is deliberately not a sixth tab: it opens from the header gear.
+const OFF_TAB_SECTIONS = new Set(['settings']);
 for (const section of navSections) {
   if (!sectionIds.has(section)) {
-    fail(`nav item "${section}" has no #section-${section}`);
+    fail(`tab "${section}" has no #section-${section}`);
   }
 }
 for (const section of sectionIds) {
-  if (!navSections.has(section)) {
-    fail(`#section-${section} is unreachable from the nav`);
+  if (!navSections.has(section) && !OFF_TAB_SECTIONS.has(section)) {
+    fail(`#section-${section} is unreachable from the tab bar`);
   }
   if (!new RegExp(`\\b${section}:\\s*\\[`).test(appJs)) {
     fail(`#section-${section} has no SECTIONS entry in app.js`);
   }
+}
+if (!/setSection\('settings'\)/.test(appJs)) {
+  fail('#section-settings must be opened by the header gear button');
+}
+if (navSections.size !== 5) {
+  fail(`the tab bar must offer exactly five screens (found ${navSections.size})`);
+}
+if (!/data-screen="home"/.test(indexHtml) || !/<nav class="tabbar"/.test(indexHtml)) {
+  fail('the five-tab bottom bar is missing from index.html');
 }
 
 /* ------------------------------------------------------------------ hygiene */
@@ -258,6 +288,14 @@ for (const file of walk(appDir)) {
   }
   if (/example\.com/.test(source)) {
     fail(`${label} contains an example.com placeholder`);
+  }
+  for (const phrase of BANNED_TEMPLATES) {
+    if (source.includes(phrase)) {
+      fail(`${label} still ships the banned template "${phrase}"`);
+    }
+  }
+  if (/\binnerHTML\s*=/.test(source) && !label.endsWith('app.js')) {
+    fail(`${label} writes innerHTML; only app.js may, through the escaping helpers`);
   }
 }
 

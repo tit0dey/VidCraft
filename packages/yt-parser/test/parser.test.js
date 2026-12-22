@@ -305,6 +305,103 @@ test('parseShortsPage reads reel items', () => {
 });
 
 /* ------------------------------------------------------------------ *
+ * Shorts view counts (regression: v1.1.0 reported "0 views")
+ * ------------------------------------------------------------------ */
+
+test('shortsViewText reads every Shorts payload shape and never the title', () => {
+  const cases = [
+    // Current lockup: count lives in overlayMetadata.secondaryText.
+    [{ overlayMetadata: { primaryText: { content: 'Minecraft but every block is lava' }, secondaryText: { content: '69 views' } } }, '69 views'],
+    [{ overlayMetadata: { primaryText: { content: 'Title' }, secondaryText: { content: '2.4K views' } } }, '2.4K views'],
+    // Mobile payloads only expose accessibilityText.
+    [{ accessibilityText: '1.1M views - play Short' }, '1.1M views'],
+    [{ accessibilityText: '2,345 views - play Short, 30 seconds' }, '2,345 views'],
+    // Older reel renderers still use viewCountText.
+    [{ viewCountText: { simpleText: '12K views' } }, '12K views'],
+    // A bare count is accepted only when the whole node is a count.
+    [{ viewCountText: { simpleText: '980' } }, '980'],
+    // Titles that contain digits must never be read as a view count.
+    [{ overlayMetadata: { primaryText: { content: '7 mistakes in 2026 that cost 500 dollars' } } }, ''],
+    [{ overlayMetadata: { primaryText: { content: 'I tested 3 tools for 30 days' } } }, ''],
+    [{}, ''],
+    [null, '']
+  ];
+  for (const [lockup, expected] of cases) {
+    assert.equal(yt.shortsViewText(lockup), expected, JSON.stringify(lockup));
+  }
+});
+
+test('shortsLockupViewModel keeps its real view count (the v1.1.0 bug)', () => {
+  const initial = {
+    contents: [
+      {
+        shortsLockupViewModel: {
+          entityId: 'shorts-entity',
+          overlayMetadata: {
+            primaryText: { content: 'Minecraft but every block is lava' },
+            secondaryText: { content: '69 views' }
+          },
+          thumbnail: { sources: [{ url: 'https://i.ytimg.com/vi/short000069/oar2.jpg' }] },
+          onTap: { innertubeCommand: { reelWatchEndpoint: { videoId: 'short000069' } } }
+        }
+      },
+      {
+        shortsLockupViewModel: {
+          entityId: 'shorts-entity-2',
+          overlayMetadata: { primaryText: { content: 'Kitchen build timelapse' }, secondaryText: { content: '2.4K views' } },
+          onTap: { innertubeCommand: { reelWatchEndpoint: { videoId: 'short000240' } } }
+        }
+      },
+      {
+        shortsLockupViewModel: {
+          entityId: 'shorts-entity-3',
+          accessibilityText: '1.1M views - play Short',
+          overlayMetadata: { primaryText: { content: 'Massive barn build' } },
+          onTap: { innertubeCommand: { reelWatchEndpoint: { videoId: 'short1100000' } } }
+        }
+      }
+    ]
+  };
+  const items = yt.parseSearchResults(`<script>var ytInitialData = ${JSON.stringify(initial)};</script>`, { now: NOW });
+  assert.equal(items.length, 3);
+  assert.equal(items[0].views, 69);
+  assert.equal(items[0].viewsText, '69 views');
+  assert.equal(items[0].title, 'Minecraft but every block is lava');
+  assert.equal(items[1].views, 2400);
+  assert.equal(items[2].views, 1100000);
+  for (const item of items) {
+    assert.equal(item.isShort, true);
+    assert.ok(item.views > 0, `${item.videoId} must not report zero views`);
+  }
+});
+
+test('reelItemRenderer falls back to accessibilityText for its count', () => {
+  const initial = {
+    entries: [
+      { reelItemRenderer: { videoId: 'reel0000002', headline: { simpleText: 'Reel two' }, accessibilityText: '8.2K views - play Short' } }
+    ]
+  };
+  const items = yt.parseShortsPage(`<script>var ytInitialData = ${JSON.stringify(initial)};</script>`, { now: NOW });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].views, 8200);
+  assert.equal(items[0].viewsText, '8.2K views');
+});
+
+test('videoRenderer flags Shorts links and keeps their counts', () => {
+  const shortsRenderer = renderer({
+    videoId: 'shortvid001',
+    viewCountText: { simpleText: '1.1M views' },
+    navigationEndpoint: { commandMetadata: { webCommandMetadata: { url: '/shorts/shortvid001' } } }
+  });
+  delete shortsRenderer.lengthText;
+  const initial = { contents: [{ videoRenderer: shortsRenderer }, { videoRenderer: renderer() }] };
+  const items = yt.parseSearchResults(`<script>var ytInitialData = ${JSON.stringify(initial)};</script>`, { now: NOW });
+  assert.equal(items[0].isShort, true);
+  assert.equal(items[0].views, 1100000);
+  assert.equal(items[1].isShort, false);
+});
+
+/* ------------------------------------------------------------------ *
  * Studio table
  * ------------------------------------------------------------------ */
 

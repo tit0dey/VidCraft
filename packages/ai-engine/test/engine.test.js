@@ -236,43 +236,94 @@ test('coach never invents data when nothing is measured', () => {
  * Titles, tags, outline
  * ------------------------------------------------------------------ */
 
-test('suggestTitles ranks candidates with the real SEO scorer', () => {
-  const titles = ai.suggestTitles({ keyword: 'rust gui', limit: 5, scorer });
-  assert.equal(titles.length, 5);
+test('suggestTitles only ranks titles that really exist', () => {
+  // With nothing measured, the creator's own keyword is the only candidate.
+  const bare = ai.suggestTitles({ keyword: 'rust gui', limit: 20, scorer });
+  assert.equal(bare.length, 1);
+  assert.equal(bare[0].title, 'Rust Gui');
+
+  const titles = ai.suggestTitles({
+    keyword: 'rust gui',
+    currentTitle: 'Rust GUI in 2026: 7 Proven Patterns',
+    competitorTitles: ['Rust GUI tutorial for beginners', 'Why Rust GUIs feel slow'],
+    suggestions: ['rust gui egui', 'rust gui tauri'],
+    limit: 20,
+    scorer,
+  });
+  assert.equal(titles.length, 6, 'current + 2 competitors + 2 suggestions + keyword');
+  const pool = titles.map((item) => item.title);
+  for (const expected of [
+    'Rust GUI in 2026: 7 Proven Patterns',
+    'Rust GUI tutorial for beginners',
+    'Rust Gui Egui',
+  ]) {
+    assert.ok(pool.includes(expected), expected);
+  }
   for (const item of titles) {
     assert.equal(item.score, scoring.seo.titleScore({ keyword: 'rust gui', title: item.title }));
-    assert.ok(item.title.length <= 70, item.title);
+    assert.ok(item.title.length <= 100, item.title);
   }
   for (let i = 1; i < titles.length; i += 1) {
     assert.ok(titles[i - 1].score >= titles[i].score, 'sorted by score');
   }
-  assert.ok(titles.some((t) => /Rust Gui/i.test(t.title)));
   assert.deepEqual(ai.suggestTitles({ keyword: '' }), []);
 });
 
 test('suggestTitles deduplicates and keeps the current title', () => {
-  const titles = ai.suggestTitles({ keyword: 'bread', currentTitle: 'My own title', limit: 20, scorer });
+  const titles = ai.suggestTitles({
+    keyword: 'bread',
+    currentTitle: 'My own title',
+    competitorTitles: ['my own title', 'Bread baking basics'],
+    limit: 20,
+    scorer,
+  });
   const seen = new Set(titles.map((t) => t.title));
   assert.equal(seen.size, titles.length);
   assert.ok(seen.has('My own title'));
 });
 
-test('suggestTags mixes head terms and long tails', () => {
-  const tags = ai.suggestTags({ keyword: 'sourdough bread', limit: 8 });
-  assert.equal(tags.length, 8);
-  assert.equal(new Set(tags).size, tags.length);
+test('suggestTitles never invents a template title', () => {
+  const titles = ai.suggestTitles({ keyword: 'sourdough', limit: 20, scorer });
+  for (const item of titles) {
+    assert.equal(item.title.toLowerCase(), 'sourdough');
+  }
+});
+
+test('suggestTags only echoes real phrases', () => {
+  const tags = ai.suggestTags({
+    keyword: 'sourdough bread',
+    suggestions: ['sourdough bread recipe', 'sourdough starter tips', 'bread scoring'],
+    existing: ['baking'],
+    limit: 8,
+  });
   assert.equal(tags[0], 'sourdough bread');
-  assert.ok(tags.includes('sourdough bread tutorial'));
+  assert.ok(tags.includes('sourdough bread recipe'));
+  assert.ok(tags.includes('baking'));
+  assert.equal(new Set(tags).size, tags.length);
+  for (const tag of tags) {
+    assert.ok(!/tutorial|for beginners|^2026$/.test(tag), 'no synthetic suffix tags: ' + tag);
+  }
   const merged = ai.suggestTags({ keyword: 'rust', existing: ['rust', 'egui'], limit: 10 });
   assert.ok(merged.includes('egui'));
 });
 
-test('outline generates chapter markers starting at zero', () => {
-  const plan = ai.outline({ keyword: 'rust gui', durationSeconds: 600 });
-  assert.equal(plan.chapters.length, 6);
+test('outline uses measured chapters and stays empty otherwise', () => {
+  const empty = ai.outline({ keyword: 'rust gui' });
+  assert.equal(empty.measured, false);
+  assert.deepEqual(empty.chapters, []);
+  assert.equal(empty.text, '');
+
+  const plan = ai.outline({
+    chapters: [
+      { startSeconds: 130, title: 'then we draw the layout' },
+      { startSeconds: 0, title: 'welcome back to the channel' },
+    ],
+  });
+  assert.equal(plan.measured, true);
+  assert.equal(plan.chapters.length, 2);
   assert.equal(plan.chapters[0].at, '0:00');
-  assert.equal(plan.chapters[1].seconds, 100);
-  assert.match(plan.text, /^0:00 Intro/);
+  assert.equal(plan.chapters[1].at, '2:10');
+  assert.match(plan.text, /^0:00 welcome back to the channel/);
   assert.equal(ai.formatTimestamp(0), '0:00');
   assert.equal(ai.formatTimestamp(3725), '1:02:05');
   assert.equal(ai.formatTimestamp(-5), '0:00');
@@ -352,5 +403,5 @@ test('engine exposes the whole public surface', () => {
   }
   assert.deepEqual(engine.tiers, ['builtin', 'runtime', 'webgpu', 'instant']);
   assert.equal(engine.embeddingDim, ai.EMBEDDING_DIM);
-  assert.equal(engine.version, '1.1.0');
+  assert.equal(engine.version, '1.2.0');
 });

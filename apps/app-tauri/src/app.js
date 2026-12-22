@@ -1,22 +1,22 @@
 /**
- * VidCraft — mobile-first controller for the Tauri v2 shell.
+ * VidCraft 1.2 — controller for the Tauri v2 shell.
  *
- * The webview has no service worker and no CORS-free `fetch`, so this file is
- * the app: it installs `VidCraftTransport` on top of the four Rust commands
- * (`vc_http`, `vc_fetch_bytes`, `vc_write_export`, `vc_app_info`), then renders
- * five tabs from data it actually fetched:
+ * The webview cannot fetch YouTube without a CORS wall and cannot run a native
+ * model, so this file talks to five Rust commands through `VidCraftTransport`:
+ * `vc_http`, `vc_fetch_bytes`, `vc_write_export`, `vc_app_info` and
+ * `vc_ai_chat` (a model the user configured — loopback or their own free key).
  *
- *   Home      connect a channel, channel dashboard with recent uploads
- *   Outliers  live search for breakout videos scored against channel medians
- *   Ideas     daily idea cards built from the channel and the outlier rows
- *   Coach     measurement-driven chat plus a pasted-URL viral breakdown
- *   Optimize  title/description/tags editor, SEO ring, feed preview, transcript
+ * Screens (exact set, 5 tabs + Settings):
+ *   Home      channel identity, 2x2 measured KPIs, recent uploads
+ *   Outliers  search + type filter, feed cards with one multiplier badge
+ *   Ideas     one measured idea at a time, "n of m", Dismiss/Save/Coach
+ *   Coach     real chat: model when configured, measured facts otherwise
+ *   Optimize  ring, one fix, title/description/tags, preview, transcript
  *
- * Nothing is estimated: every number comes from a page fetched through the
- * bridge, and anything unmeasurable prints "No Data".
- *
- * All reusable logic lives in `studio-core.js` so it can be tested with
- * `node --test` without a browser.
+ * Content rule for this file: no canned idea titles, no script templates, no
+ * fabricated scores. Ideas come from `VidCraftStudio`'s mining pipeline over
+ * real uploads, autocomplete and search results; chat text comes from a model
+ * or from `VidCraftStudio.offlineFacts` (measurements only).
  */
 (function (root) {
   'use strict';
@@ -29,53 +29,106 @@
   var scoring = root.VidCraftScoring;
   var charts = root.VidCraftCharts;
   var extract = root.VidCraftExtract;
-  var ai = root.VidCraftAi;
   var S = root.VidCraftStudio;
 
+  if (!S) {
+    throw new Error('VidCraftStudio is required');
+  }
+
   var SECTIONS = {
-    home: ['Home', 'Your channel, measured — not estimated.'],
-    outliers: ['Outliers', 'Breakout videos scored against each channel median.'],
-    ideas: ['Ideas', 'Daily idea cards from your niche and its outliers.'],
-    coach: ['Coach', 'On-device strategy chat and viral breakdowns.'],
-    optimize: ['Optimize', 'SEO ring, feed preview and transcript for one video.'],
-    settings: ['Settings', 'Engine, data folder and local-only controls.']
+    home: ['Home', ''],
+    outliers: ['Outliers', 'Breakouts vs each channel median'],
+    ideas: ['Ideas', 'Mined from your channel + live search'],
+    coach: ['Coach', ''],
+    optimize: ['Optimize', 'Campaign SEO for one upload'],
+    settings: ['Settings', 'Local-first controls']
   };
 
-  var MAX_OUTLIER_ITEMS = 24;
+  var ORIGIN = 'https://www.youtube.com';
   var MAX_BASELINES = 6;
   var BASELINE_TTL = 12 * 60 * 60 * 1000;
+  var MAX_SEEDS = 4;
+  var MAX_QUERIES_PER_SEED = 2;
+  var MAX_ANALYSES = 12;
+  var IDEA_LIMIT = 10;
+  var RECENT_AUDIT_COUNT = 3;
+
+  var STORAGE = {
+    settings: 'vc2:settings',
+    channel: 'vc2:channel',
+    baselines: 'vc2:baselines',
+    saved: 'vc2:ideas:saved',
+    dismissed: 'vc2:ideas:dismissed',
+    draft: 'vc2:optimize:draft',
+    audits: 'vc2:audits'
+  };
+
+  var LANGUAGE_OPTIONS = [
+    ['en', 'English'],
+    ['es', 'Español'],
+    ['pt', 'Português'],
+    ['hi', 'हिन्दी'],
+    ['de', 'Deutsch'],
+    ['fr', 'Français'],
+    ['id', 'Bahasa Indonesia'],
+    ['ja', '日本語'],
+    ['ko', '한국어'],
+    ['ar', 'العربية']
+  ];
 
   var state = {
     section: 'home',
-    settings: loadJSON('vc:settings', {}),
-    channel: loadJSON('vc:channel', null),
-    channelStats: null,
-    niche: loadString('vc:niche', ''),
-    outliers: { rows: [], keyword: '', summary: null, at: 0 },
-    filters: { type: 'all', minMultiplier: 0, smallOnly: false, sort: 'outlier' },
-    ideas: { saved: loadJSON('vc:ideas:saved', {}), dismissed: loadJSON('vc:ideas:dismissed', {}) },
-    plan: null,
-    baselines: loadJSON('vc:baselines', {}),
+    settings: loadJSON(STORAGE.settings, {
+      language: 'en',
+      ai: { provider: 'off', key: '', model: '', endpoint: 'http://127.0.0.1:11434/v1' }
+    }),
+    channel: loadJSON(STORAGE.channel, null),
+    uploads: [],
+    records: {},
+    audits: loadJSON(STORAGE.audits, {}),
+    baselines: loadJSON(STORAGE.baselines, {}),
+    searchHits: [],
+    outliers: { keyword: '', rows: [], summary: null },
+    filters: { type: 'all', sort: 'outlier' },
+    ideas: {
+      deck: [],
+      index: 0,
+      saved: loadJSON(STORAGE.saved, {}),
+      dismissed: loadJSON(STORAGE.dismissed, {})
+    },
+    coach: { messages: [], busy: false, pending: '' },
     optimize: {
-      video: null,
-      draft: { title: '', description: '', tags: '' },
+      record: null,
+      snapshot: null,
       thumbScore: 0,
       thumbAudit: null,
       transcript: null,
-      feedMode: 'mobile',
-      feedTheme: 'dark'
+      draft: { title: '', description: '', tags: '' },
+      preview: { mode: 'mobile', theme: 'dark' },
+      drafts: loadJSON(STORAGE.draft, {})
     },
     busy: Object.create(null)
   };
 
+  if (!state.settings.ai) {
+    state.settings.ai = { provider: 'off', key: '', model: '', endpoint: 'http://127.0.0.1:11434/v1' };
+  }
+
+  // The channel record caches its measured uploads so a relaunch shows the whole
+  // dashboard immediately; `measureRecentUploads` refreshes the SEO numbers.
+  if (state.channel && Array.isArray(state.channel.videos)) {
+    state.uploads = state.channel.videos.slice(0, 15);
+  }
+
   /* ------------------------------------------------------------------ *
-   * Small helpers
+   * Tiny DOM helpers
    * ------------------------------------------------------------------ */
 
   function $(id) {
     return doc.getElementById(id);
   }
 
+  /** Builds a node. Only text is accepted — no markup sink by design. */
   function el(tag, attrs, children) {
     var node = doc.createElement(tag);
     var map = attrs || {};
@@ -88,8 +141,14 @@
         node.className = value;
       } else if (key === 'text') {
         node.textContent = String(value);
+      } else if (key === 'style') {
+        node.style.cssText = String(value);
       } else if (key.indexOf('on') === 0 && typeof value === 'function') {
         node.addEventListener(key.slice(2), value);
+      } else if (value === false) {
+        return;
+      } else if (value === true) {
+        node.setAttribute(key, '');
       } else {
         node.setAttribute(key, String(value));
       }
@@ -103,6 +162,17 @@
     return node;
   }
 
+  function svgUse(id, className) {
+    var svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', className || 'chevron');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    var use = doc.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', '#' + id);
+    svg.appendChild(use);
+    return svg;
+  }
+
   function clear(node) {
     while (node && node.firstChild) {
       node.removeChild(node.firstChild);
@@ -110,7 +180,6 @@
     return node;
   }
 
-  /** Status line under a form. `kind` is 'ok' | 'bad' | 'busy' or empty. */
   function say(target, message, kind) {
     var node = typeof target === 'string' ? $(target) : target;
     if (!node) {
@@ -129,29 +198,29 @@
     }
   }
 
-  function loadString(key, fallback) {
-    try {
-      var raw = root.localStorage.getItem(key);
-      return raw === null ? fallback : raw;
-    } catch (error) {
-      return fallback;
-    }
-  }
-
   function saveJSON(key, value) {
     try {
       root.localStorage.setItem(key, JSON.stringify(value));
     } catch (error) {
-      /* A locked-down webview can refuse storage; the session keeps working. */
+      /* a locked-down webview can refuse storage; the session keeps working */
     }
   }
 
-  function saveString(key, value) {
-    try {
-      root.localStorage.setItem(key, String(value));
-    } catch (error) {
-      /* see saveJSON */
+  function reason(error) {
+    var text = String((error && error.message) || error || 'unknown error');
+    if (/status 429|too many/i.test(text)) {
+      return 'YouTube is rate limiting this device — wait a minute and retry.';
     }
+    if (/status 404/i.test(text)) {
+      return 'That page does not exist on YouTube.';
+    }
+    if (/bridge|desktop shell/i.test(text)) {
+      return 'The local bridge is unavailable — this build must run inside the VidCraft app.';
+    }
+    if (/API key|needs an API key/i.test(text)) {
+      return text + ' Add a free key in Settings.';
+    }
+    return text;
   }
 
   async function copyText(text) {
@@ -175,69 +244,6 @@
     }
   }
 
-  function reason(error) {
-    var text = String((error && error.message) || error || 'unknown error');
-    if (/status 429|too many/i.test(text)) {
-      return 'YouTube is rate limiting this device — wait a minute and retry.';
-    }
-    if (/status 404/i.test(text)) {
-      return 'That page does not exist on YouTube.';
-    }
-    if (/bridge|desktop shell/i.test(text)) {
-      return 'The local bridge is unavailable — this build must run inside the VidCraft app.';
-    }
-    return text;
-  }
-
-  function badge(label, kind) {
-    return el('span', { class: 'badge' + (kind ? ' badge--' + kind : ''), text: label });
-  }
-
-  function pill(label, kind) {
-    return el('span', { class: 'pill' + (kind ? ' pill--' + kind : ''), text: label });
-  }
-
-  function emptyBox(message) {
-    return el('div', { class: 'empty', text: message });
-  }
-
-  function kpi(label, value, note) {
-    return el('div', { class: 'kpi' }, [
-      el('span', { class: 'kpi__label', text: label }),
-      el('strong', { class: 'kpi__value', text: value }),
-      note ? el('span', { class: 'kpi__note', text: note }) : null
-    ]);
-  }
-
-  function thumbImage(url, alt) {
-    var holder = el('div', { class: 'video__thumb' });
-    if (!/^https:\/\//.test(String(url || ''))) {
-      holder.appendChild(el('div', { class: 'empty', text: 'No Data' }));
-      return holder;
-    }
-    var image = el('img', { src: url, alt: alt || '', loading: 'lazy', referrerpolicy: 'no-referrer' });
-    image.addEventListener('error', function () {
-      image.remove();
-      holder.appendChild(el('div', { class: 'empty', text: 'No Data' }));
-    });
-    holder.appendChild(image);
-    return holder;
-  }
-
-  function avatarImage(url, name) {
-    if (!/^https:\/\//.test(String(url || ''))) {
-      return el('div', { class: 'hit__avatar', text: initials(name) });
-    }
-    var image = el('img', { class: 'hit__avatar', src: url, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
-    image.addEventListener('error', function () {
-      var fallback = el('div', { class: 'hit__avatar', text: initials(name) });
-      if (image.parentNode) {
-        image.parentNode.replaceChild(fallback, image);
-      }
-    });
-    return image;
-  }
-
   function initials(name) {
     var words = String(name || '?')
       .replace(/[^\w\s]/g, ' ')
@@ -248,25 +254,15 @@
     return first + second;
   }
 
-  function tierKind(tier) {
-    if (tier === 'strong' || tier === 'viral' || tier === 'mega') {
-      return 'gold';
-    }
-    if (tier === 'solid') {
-      return 'good';
-    }
-    return 'info';
-  }
-
-  function tierLabel(row) {
-    if (row.multiplier === null) {
-      return 'No Data';
-    }
-    return row.multiplier.toFixed(row.multiplier >= 10 ? 0 : 1).replace(/\.0$/, '') + 'x';
+  function median(values) {
+    var list = (values || []).filter(function (value) {
+      return Number.isFinite(value) && value > 0;
+    });
+    return list.length > 0 ? scoring.metrics.median(list) : 0;
   }
 
   /* ------------------------------------------------------------------ *
-   * Rust bridge
+   * Bridge
    * ------------------------------------------------------------------ */
 
   function requireNative() {
@@ -294,13 +290,16 @@
     },
     info: function () {
       return requireNative()('vc_app_info');
+    },
+    ai: function (request) {
+      return requireNative()('vc_ai_chat', { request: request });
     }
   };
 
   root.VidCraftTransport = {
     fetchText: async function (url, options) {
       var opts = options || {};
-      var result = await bridge.http(url, { method: 'GET', language: opts.language });
+      var result = await bridge.http(url, { language: opts.language });
       if (result.status < 200 || result.status >= 300) {
         throw new Error('YouTube returned status ' + result.status + ' for ' + url);
       }
@@ -330,30 +329,24 @@
     }
   };
 
-  /* ------------------------------------------------------------------ *
-   * Channel baselines (subscribers + median views)
-   * ------------------------------------------------------------------ */
-
-  function medianOfVideos(videos) {
-    var views = (videos || [])
-      .map(function (video) {
-        return Number(video.views) || 0;
-      })
-      .filter(function (value) {
-        return value > 0;
-      });
-    if (views.length < 3) {
-      return null;
-    }
-    return scoring.metrics.median(views);
+  /** YouTube pages are parsed with English labels, so always ask for English. */
+  function pageLanguage() {
+    return 'en-US,en;q=0.9';
   }
 
-  async function channelPage(url, language) {
-    var html = await extract.fetchHtml(url, { language: language });
+  function language() {
+    return state.settings.language || 'en';
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Data layer
+   * ------------------------------------------------------------------ */
+
+  async function channelPage(url) {
+    var html = await extract.fetchHtml(url, { language: pageLanguage() });
     return yt.parseChannelPage(html, {});
   }
 
-  /** Measured baseline for a channel id, cached for half a day. */
   async function baselineFor(channelId) {
     var id = String(channelId || '');
     if (!id) {
@@ -363,24 +356,27 @@
     if (cached && Date.now() - Number(cached.at || 0) < BASELINE_TTL) {
       return cached;
     }
-    var page = await channelPage('https://www.youtube.com/channel/' + id + '/videos', language());
-    var median = medianOfVideos(page.videos);
+    var page = await channelPage(ORIGIN + '/channel/' + id + '/videos');
     var record = {
       at: Date.now(),
       title: page.title || '',
       handle: page.handle || '',
       avatarUrl: page.avatarUrl || '',
       subscribers: Number(page.subscribers) || 0,
-      median: median,
+      median: median(
+        (page.videos || []).map(function (video) {
+          return Number(video.views) || 0;
+        })
+      ),
       sample: (page.videos || []).length
     };
     state.baselines[id] = record;
-    saveJSON('vc:baselines', state.baselines);
+    saveJSON(STORAGE.baselines, state.baselines);
     return record;
   }
 
-  /** Fills in subscriber counts for the search hits we can verify. */
-  async function attachBaselines(items, statusNode) {
+  /** Resolves per-channel medians for up to `MAX_BASELINES` channels. */
+  async function attachBaselines(items, limit) {
     var ids = [];
     (items || []).forEach(function (item) {
       var id = item && item.channel && item.channel.id;
@@ -388,13 +384,10 @@
         ids.push(id);
       }
     });
-    var wanted = ids.slice(0, MAX_BASELINES);
+    var wanted = ids.slice(0, limit || MAX_BASELINES);
     var medians = {};
-    var done = 0;
-    var concurrency = 3;
-
-    for (var start = 0; start < wanted.length; start += concurrency) {
-      var slice = wanted.slice(start, start + concurrency);
+    for (var start = 0; start < wanted.length; start += 3) {
+      var slice = wanted.slice(start, start + 3);
       var settled = await Promise.all(
         slice.map(async function (id) {
           try {
@@ -405,51 +398,38 @@
         })
       );
       settled.forEach(function (entry) {
-        done += 1;
-        if (entry.record) {
-          medians[entry.id] = entry.record.median;
+        if (!entry.record) {
+          return;
         }
+        if (Number(entry.record.median) > 0) {
+          medians[entry.id] = Number(entry.record.median);
+        }
+        // Search renderers rarely carry a subscriber count, so stamp the one
+        // measured on the channel page onto every row for that channel.
+        (items || []).forEach(function (item) {
+          if (item && item.channel && item.channel.id === entry.id) {
+            item.channel.subscribers = Number(entry.record.subscribers) || item.channel.subscribers || 0;
+          }
+        });
       });
-      if (statusNode && wanted.length > concurrency) {
-        say(statusNode, 'Measured ' + done + ' of ' + wanted.length + ' channel baselines…', 'busy');
-      }
     }
-
-    (items || []).forEach(function (item) {
-      var id = item && item.channel && item.channel.id;
-      var record = id && state.baselines[id];
-      if (record && item.channel) {
-        item.channel.subscribers = record.subscribers || item.channel.subscribers || 0;
-      }
-    });
-
     return medians;
   }
 
-  /** UI/autocomplete language code. */
-  function language() {
-    return state.settings.language || 'en';
+  async function suggest(term) {
+    var payload = await extract.fetchHtml(S.suggestUrl(term, language()), { language: pageLanguage() });
+    return yt.parseSuggestions(payload);
   }
 
-  /**
-   * YouTube's HTML is parsed with English labels ("1.2K views", "3 weeks ago",
-   * "18K subscribers"), so pages always request English. The language selector
-   * only changes the autocomplete endpoint.
-   */
-  function pageLanguage() {
-    return 'en-US,en;q=0.9';
+  async function searchItems(query) {
+    var html = await extract.fetchHtml(S.searchUrl(query, 'all'), { language: pageLanguage() });
+    var parsed = yt.parseSearchResults(html, {});
+    return Array.isArray(parsed) ? parsed : parsed.items || [];
   }
 
   /* ------------------------------------------------------------------ *
-   * Home
+   * Channel
    * ------------------------------------------------------------------ */
-
-  function setOnboardingVisible(visible) {
-    var onboarding = $('home-onboarding');
-    if (onboarding) {
-      onboarding.hidden = !visible;
-    }
-  }
 
   async function connect(input) {
     var value = String(input || '').trim();
@@ -461,293 +441,368 @@
       say('home-status', reason(new Error('the local bridge is missing')), 'bad');
       return;
     }
-    if (state.busy.connect) {
+    var target = S.normalizeChannelQuery(value);
+    if (!target) {
+      say('home-status', 'That does not look like a channel reference.', 'bad');
       return;
     }
-    state.busy.connect = true;
-    var button = $('btn-connect');
-    if (button) {
-      button.disabled = true;
+    if (target.kind === 'search') {
+      say('home-status', 'Searching YouTube for “' + value + '”…', 'busy');
+      try {
+        var html = await extract.fetchHtml(S.channelSearchUrl(value), { language: pageLanguage() });
+        var found = yt.parseChannelSearch(html, {});
+        state.searchHits = Array.isArray(found) ? found : [];
+        renderChannelHits();
+        say(
+          'home-status',
+          state.searchHits.length === 0
+            ? 'No channel matched that name. Try the @handle or a channel URL.'
+            : 'Pick the channel to connect.',
+          state.searchHits.length === 0 ? 'bad' : 'ok'
+        );
+      } catch (error) {
+        say('home-status', reason(error), 'bad');
+      }
+      return;
     }
-    var hits = clear($('channel-hits'));
-    var target = S.normalizeChannelQuery(value);
+    await adoptChannel(target);
+  }
+
+  async function adoptChannel(target) {
+    say('home-status', 'Reading the public channel page…', 'busy');
     try {
-      if (!target) {
-        say('home-status', 'That does not look like a channel.', 'bad');
-        return;
+      var page = await channelPage(target.url);
+      if (!page || (!page.title && (page.videos || []).length === 0)) {
+        say('home-status', 'YouTube returned no channel data for that page.', 'bad');
+        return null;
       }
-
-      if (target.kind === 'search') {
-        say('home-status', 'Searching YouTube channels for “' + target.value + '”…', 'busy');
-        var found = await extract.searchChannels(target.value, { language: pageLanguage() });
-        if (!found || found.length === 0) {
-          say('home-status', 'No channel matched. Try the @handle or the channel URL.', 'bad');
-          return;
-        }
-        say('home-status', found.length + ' channel(s) found — tap the right one.', 'ok');
-        renderChannelHits(found);
-        return;
+      var videos = (page.videos || []).slice(0, 15);
+      state.channel = {
+        channelId: page.channelId || (target.kind === 'channelId' ? target.value : ''),
+        title: page.title || '',
+        handle: page.handle || '',
+        subscribers: Number(page.subscribers) || 0,
+        avatarUrl: page.avatarUrl || '',
+        url: target.url,
+        median: median(
+          videos.map(function (video) {
+            return Number(video.views) || 0;
+          })
+        ),
+        sample: videos.length,
+        videos: videos,
+        connectedAt: Date.now()
+      };
+      state.uploads = videos;
+      saveJSON(STORAGE.channel, state.channel);
+      state.searchHits = [];
+      renderChannelHits();
+      renderHome();
+      renderPicker();
+      var niche = $('niche-input');
+      if (niche && !niche.value) {
+        var seeds = S.seedPhrases(videos, { limit: 1 });
+        niche.value = seeds.length > 0 ? seeds[0].phrase : '';
       }
-
-      say('home-status', 'Reading the channel page…', 'busy');
-      await adoptChannel(target);
+      say('home-status', 'Connected. These numbers were measured just now.', 'ok');
+      measureRecentUploads();
+      return page;
     } catch (error) {
       say('home-status', reason(error), 'bad');
-    } finally {
-      state.busy.connect = false;
-      if (button) {
-        button.disabled = false;
-      }
+      return null;
     }
   }
 
-  function renderChannelHits(found) {
+  function renderChannelHits() {
     var host = clear($('channel-hits'));
-    found.slice(0, 6).forEach(function (item) {
-      host.appendChild(
-        el(
-          'button',
-          {
-            class: 'hit',
-            type: 'button',
-            onclick: function () {
-              pickChannel(item);
-            }
-          },
-          [
-            avatarImage(item.avatarUrl, item.title),
-            el('div', {}, [
-              el('div', { class: 'hit__name', text: item.title }),
-              el('div', {
-                class: 'hit__meta',
-                text:
-                  (item.handle ? item.handle + ' · ' : '') +
-                  (item.subscribers > 0 ? S.compactCount(item.subscribers) + ' subscribers' : 'subscribers: No Data')
-              })
-            ]),
-            el('span', { class: 'badge badge--info', text: 'Use' })
-          ]
-        )
-      );
+    if (!host) {
+      return;
+    }
+    state.searchHits.forEach(function (hit) {
+      var button = el('button', { class: 'hit', type: 'button' }, [
+        hit.avatarUrl
+          ? el('img', {
+              class: 'hit__avatar',
+              src: hit.avatarUrl,
+              alt: '',
+              loading: 'lazy',
+              referrerpolicy: 'no-referrer'
+            })
+          : el('div', { class: 'hit__avatar', text: initials(hit.title) }),
+        el('div', { class: 'hit__text' }, [
+          el('span', { class: 'hit__name', text: hit.title || 'Unnamed channel' }),
+          el('span', {
+            class: 'hit__meta',
+            text:
+              (hit.handle || '') +
+              (hit.subscribers ? ' · ' + S.compactCount(hit.subscribers) + ' subscribers' : '')
+          })
+        ]),
+        svgUse('i-chevron')
+      ]);
+      button.addEventListener('click', function () {
+        var target = hit.channelId
+          ? { kind: 'channelId', value: hit.channelId, url: ORIGIN + '/channel/' + hit.channelId + '/videos' }
+          : { kind: 'handle', value: hit.handle, url: ORIGIN + '/' + hit.handle + '/videos' };
+        adoptChannel(target);
+      });
+      host.appendChild(button);
     });
   }
 
-  async function pickChannel(item) {
-    var target = {
-      kind: 'channelId',
-      value: item.channelId,
-      url: 'https://www.youtube.com/channel/' + item.channelId + '/videos'
-    };
-    try {
-      say('home-status', 'Connecting ' + item.title + '…', 'busy');
-      var page = await adoptChannel(target, item);
-      if (page) {
-        clear($('channel-hits'));
-      }
-    } catch (error) {
-      say('home-status', reason(error), 'bad');
+  /** Reads the newest uploads' watch pages: real tags, descriptions and SEO. */
+  async function measureRecentUploads() {
+    var uploads = (state.uploads || []).slice(0, RECENT_AUDIT_COUNT);
+    if (uploads.length === 0) {
+      return;
     }
+    say('home-status', 'Measuring SEO on the ' + uploads.length + ' newest uploads…', 'busy');
+    var done = 0;
+    for (var start = 0; start < uploads.length; start += 2) {
+      await Promise.all(
+        uploads.slice(start, start + 2).map(async function (video) {
+          try {
+            var record = await extract.readWatchPage(ORIGIN + '/watch?v=' + video.videoId, {
+              language: pageLanguage()
+            });
+            if (!record || !record.videoId) {
+              return;
+            }
+            state.records[record.videoId] = record;
+            var snapshot = snapshotFor(record, record.title || '');
+            state.audits[record.videoId] = {
+              total: snapshot.total,
+              grade: snapshot.grade,
+              at: Date.now()
+            };
+          } catch (error) {
+            /* a single failing page must not stop the dashboard */
+          }
+          done += 1;
+        })
+      );
+      saveJSON(STORAGE.audits, state.audits);
+      renderHome();
+      say('home-status', 'Measured ' + done + ' of ' + uploads.length + ' upload pages.', 'busy');
+    }
+    say(
+      'home-status',
+      'Channel measured: ' + uploads.length + ' uploads, ' + Object.keys(state.records).length + ' watch pages.',
+      'ok'
+    );
+    renderHome();
   }
 
-  async function adoptChannel(target, hint) {
-    var page = await channelPage(target.url, language());
-    if (!page || (!page.title && (!page.videos || page.videos.length === 0))) {
-      say('home-status', 'YouTube returned no channel data for that page.', 'bad');
-      return null;
+  /* ------------------------------------------------------------------ *
+   * Home
+   * ------------------------------------------------------------------ */
+
+  function channelRows() {
+    var channel = state.channel;
+    if (!channel) {
+      return [];
     }
-    var stats = medianOfVideos(page.videos);
-    state.channel = {
-      channelId: page.channelId || (hint && hint.channelId) || '',
-      title: page.title || (hint && hint.title) || '',
-      handle: page.handle || (hint && hint.handle) || '',
-      subscribers: Number(page.subscribers) || Number(hint && hint.subscribers) || 0,
-      videoCount: Number(page.videoCount) || 0,
-      avatarUrl: page.avatarUrl || (hint && hint.avatarUrl) || '',
-      median: stats,
-      sample: (page.videos || []).length,
-      videos: (page.videos || []).slice(0, 15),
-      connectedAt: Date.now()
+    return (state.uploads || []).map(function (video) {
+      return S.outlierRow(video, channel.median || 0, {
+        channelName: channel.title,
+        channelSubs: channel.subscribers
+      });
+    });
+  }
+
+  function homeStats() {
+    var rows = channelRows();
+    var recent = rows.filter(function (row) {
+      return row.ageDays !== null && row.ageDays <= 30;
+    });
+    var scoped = recent.length > 0 ? recent : rows;
+    var recentViews = scoped.reduce(function (sum, row) {
+      return sum + row.views;
+    }, 0);
+    var avgVph = median(
+      rows.map(function (row) {
+        return row.vph;
+      })
+    );
+    var top = rows
+      .filter(function (row) {
+        return row.multiplier !== null;
+      })
+      .sort(function (a, b) {
+        return b.multiplier - a.multiplier;
+      })[0];
+    var audited = Object.keys(state.audits || {})
+      .map(function (id) {
+        return state.audits[id];
+      })
+      .filter(function (audit) {
+        return audit && Number.isFinite(Number(audit.total));
+      });
+    var avgSeo =
+      audited.length > 0
+        ? audited.reduce(function (sum, audit) {
+            return sum + Number(audit.total);
+          }, 0) / audited.length
+        : null;
+    return {
+      rows: rows,
+      scoped: scoped,
+      recentViews: recentViews,
+      avgVph: avgVph,
+      top: top || null,
+      avgSeo: avgSeo,
+      audited: audited.length
     };
-    state.channelStats = { median: stats, sample: (page.videos || []).length };
-    saveJSON('vc:channel', state.channel);
-    if (!state.niche) {
-      state.niche = S.nicheFromChannel(state.channel);
-      saveString('vc:niche', state.niche);
-      var nicheInput = $('niche-input');
-      if (nicheInput) {
-        nicheInput.value = state.niche;
-      }
-    }
-    say('home-status', 'Connected. Everything below was measured just now.', 'ok');
-    setOnboardingVisible(false);
-    renderHome();
-    renderIdeas();
-    return page;
   }
 
   function renderHome() {
-    var host = clear($('home-dashboard'));
     var channel = state.channel;
-    if (!host || !channel) {
-      setOnboardingVisible(true);
+    var nameNode = $('home-name');
+    var metaNode = $('home-meta');
+    var avatar = $('home-avatar');
+    var dashboard = $('home-dashboard');
+
+    if (!channel) {
+      if (nameNode) {
+        nameNode.textContent = 'No channel connected';
+      }
+      if (metaNode) {
+        metaNode.textContent = 'Paste a handle, a name or a channel URL';
+      }
+      if (dashboard) {
+        dashboard.hidden = true;
+      }
       return;
     }
-    host.hidden = false;
 
-    var median = channel.median;
-    var rows = (channel.videos || []).map(function (video) {
-      return S.outlierRow(video, median || 0, {
-        channelName: channel.title,
-        channelSubs: channel.subscribers,
-        keyword: state.niche
-      });
-    });
+    if (nameNode) {
+      nameNode.textContent = channel.title || 'Connected channel';
+    }
+    if (metaNode) {
+      var bits = [];
+      if (channel.handle) {
+        bits.push(channel.handle);
+      }
+      if (channel.subscribers) {
+        bits.push(S.compactCount(channel.subscribers) + ' subscribers');
+      }
+      bits.push(channel.sample + ' uploads measured');
+      metaNode.textContent = bits.join(' · ');
+    }
+    if (avatar) {
+      if (channel.avatarUrl) {
+        var image = el('img', {
+          src: channel.avatarUrl,
+          alt: '',
+          referrerpolicy: 'no-referrer',
+          style: 'width:100%;height:100%;border-radius:50%;object-fit:cover'
+        });
+        image.addEventListener('error', function () {
+          clear(avatar).appendChild(el('span', { id: 'home-avatar-initial', text: initials(channel.title) }));
+        });
+        clear(avatar).appendChild(image);
+      } else {
+        clear(avatar).appendChild(el('span', { id: 'home-avatar-initial', text: initials(channel.title) }));
+      }
+    }
 
-    var best = rows.slice().sort(function (a, b) {
-      return (b.multiplier || 0) - (a.multiplier || 0);
-    })[0];
-    var vphLeader = rows.slice().sort(function (a, b) {
-      return b.vph - a.vph;
-    })[0];
+    if (!dashboard) {
+      return;
+    }
+    dashboard.hidden = false;
 
-    var header = el('div', { class: 'card' }, [
-      el('div', { class: 'channel-head' }, [
-        avatarImage(channel.avatarUrl, channel.title),
-        el('div', {}, [
-          el('div', { class: 'channel-head__name', text: channel.title || 'Channel' }),
-          el('div', {
-            class: 'channel-head__meta',
+    var stats = homeStats();
+    var kpis = clear($('home-kpis'));
+    if (kpis) {
+      kpis.appendChild(
+        kpiCard(
+          'Recent views',
+          S.compactCount(stats.recentViews),
+          stats.scoped.length + ' uploads' + (stats.scoped === stats.rows ? ' · all time' : ' · last 30d')
+        )
+      );
+      kpis.appendChild(
+        kpiCard('Avg VPH', S.compactCount(stats.avgVph), 'median across ' + stats.rows.length + ' uploads')
+      );
+      kpis.appendChild(
+        kpiCard(
+          'Top outlier',
+          stats.top && stats.top.multiplier !== null ? stats.top.multiplier + 'x' : 'No Data',
+          stats.top ? String(stats.top.title).slice(0, 42) : 'needs a channel median'
+        )
+      );
+      kpis.appendChild(
+        kpiCard(
+          'Avg SEO',
+          stats.avgSeo === null ? '—' : Math.round(stats.avgSeo) + '/100',
+          stats.audited > 0 ? stats.audited + ' audited' : 'measuring…'
+        )
+      );
+    }
+
+    var note = $('home-uploads-note');
+    if (note) {
+      note.textContent = state.uploads.length + ' measured';
+    }
+
+    var list = clear($('home-uploads'));
+    if (!list) {
+      return;
+    }
+    if (state.uploads.length === 0) {
+      list.appendChild(el('div', { class: 'empty', text: 'No public uploads on this channel page.' }));
+      return;
+    }
+    stats.rows.forEach(function (row) {
+      var button = el('button', { class: 'row-card', type: 'button' }, [
+        thumbFor(row),
+        el('div', { class: 'row-card__body' }, [
+          el('span', { class: 'row-card__title', text: row.title || 'Untitled' }),
+          el('span', {
+            class: 'row__meta',
             text:
-              (channel.handle ? channel.handle + ' · ' : '') +
-              (channel.subscribers > 0 ? S.compactCount(channel.subscribers) + ' subscribers' : 'Subscribers: No Data')
-          }),
-          el('div', {
-            class: 'channel-head__meta',
-            text: channel.videoCount > 0 ? S.compactCount(channel.videoCount) + ' public videos' : 'Video count: No Data'
+              S.compactCount(row.views) +
+              ' views · ' +
+              S.compactCount(row.vph) +
+              ' vph · ' +
+              S.relativeAge(row.ageDays)
           })
-        ])
-      ]),
-      el('div', { class: 'row' }, [
-        el('button', {
-          class: 'btn btn--sm',
-          type: 'button',
-          text: 'Refresh',
-          onclick: function () {
-            refreshChannel();
-          }
-        }),
-        el('button', {
-          class: 'btn btn--sm btn--ghost',
-          type: 'button',
-          text: 'Change channel',
-          onclick: function () {
-            setOnboardingVisible(true);
-            var input = $('channel-input');
-            if (input) {
-              input.focus();
-            }
-          }
-        }),
-        el('button', {
-          class: 'btn btn--sm',
-          type: 'button',
-          text: 'Scan outliers',
-          onclick: function () {
-            setSection('outliers');
-            var niche = $('niche-input');
-            if (niche && !niche.value) {
-              niche.value = state.niche || S.nicheFromChannel(state.channel);
-            }
-            scan();
-          }
-        })
-      ])
-    ]);
-
-    var kpis = el('div', { class: 'card' }, [
-      el('div', { class: 'section-label' }, [
-        el('span', { text: 'Channel baseline' }),
-        el('span', { class: 'pill pill--soft', text: (channel.sample || 0) + ' uploads measured' })
-      ]),
-      el('div', { class: 'kpis' }, [
-        kpi('Median views', median ? S.compactCount(median) : 'No Data', median ? 'half your uploads beat this' : 'needs 3 uploads'),
-        kpi('Best outlier', best && best.multiplier !== null ? tierLabel(best) : 'No Data', best ? S.compactCount(best.views) + ' views' : ''),
-        kpi('Top VPH', vphLeader ? S.compactCount(Math.round(vphLeader.vph)) : 'No Data', 'views per hour, lifetime'),
-        kpi('Subscribers', channel.subscribers > 0 ? S.compactCount(channel.subscribers) : 'No Data', 'public count')
-      ]),
-      el('p', {
-        class: 'muted',
-        text: median
-          ? 'Median is computed from the ' + (channel.sample || 0) + ' public uploads on the channel page. VPH uses views ÷ max(hours, 1).'
-          : 'This channel exposes fewer than three public uploads with view counts, so VidCraft will not print a median.'
-      })
-    ]);
-
-    var list = el('div', { class: 'card' }, [
-      el('div', { class: 'section-label' }, [
-        el('span', { text: 'Recent uploads' }),
-        el('span', { class: 'pill pill--soft', text: 'tap to optimize' })
-      ])
-    ]);
-    var feed = el('div', { class: 'feed' });
-    if (rows.length === 0) {
-      feed.appendChild(emptyBox('No public uploads found on the channel page.'));
-    }
-    rows.forEach(function (row) {
-      feed.appendChild(videoRow(row, function () {
-        openOptimize(row.videoId, row);
-      }));
+        ]),
+        svgUse('i-chevron')
+      ]);
+      button.addEventListener('click', function () {
+        openOptimize(row.videoId);
+      });
+      list.appendChild(button);
     });
-    list.appendChild(feed);
-
-    host.appendChild(header);
-    host.appendChild(kpis);
-    host.appendChild(list);
-    setOnboardingVisible(false);
   }
 
-  async function refreshChannel() {
-    if (!state.channel) {
-      return;
-    }
-    say('home-status', 'Refreshing the channel page…', 'busy');
-    try {
-      var url = state.channel.channelId
-        ? 'https://www.youtube.com/channel/' + state.channel.channelId + '/videos'
-        : 'https://www.youtube.com/' + (state.channel.handle || '');
-      await adoptChannel({ url: url }, state.channel);
-    } catch (error) {
-      say('home-status', reason(error), 'bad');
-    }
-  }
-
-  /** One row in any video list. `row` is a studio-core outlier row. */
-  function videoRow(row, onPick) {
-    var body = el('div', { class: 'video__body' }, [
-      el('span', { class: 'video__title', text: row.title || row.videoId || 'Untitled' }),
-      el('span', {
-        class: 'video__meta',
-        text:
-          (row.channelName ? row.channelName + ' · ' : '') +
-          (row.channelSubs > 0 ? S.compactCount(row.channelSubs) + ' subs · ' : '') +
-          S.compactCount(row.views) +
-          ' views · ' +
-          S.compactCount(Math.round(row.vph)) +
-          ' VPH'
-      }),
-      el('div', { class: 'video__tags' }, [
-        badge(tierLabel(row) + (row.multiplier === null ? '' : ' outlier'), row.multiplier === null ? 'info' : tierKind(row.tier)),
-        badge(row.type === 'shorts' ? 'Shorts' : 'Long-form', 'good'),
-        badge(row.ageDays === null ? 'Age: No Data' : S.relativeAge(row.ageDays), 'info')
-      ])
+  function kpiCard(label, value, note) {
+    return el('div', { class: 'kpi' }, [
+      el('span', { class: 'kpi__label', text: label }),
+      el('strong', { class: 'kpi__value', text: value }),
+      el('span', { class: 'kpi__note', text: note })
     ]);
+  }
 
-    var thumb = thumbImage(row.thumbnailUrl, row.title);
-    if (row.type === 'shorts') {
-      thumb.appendChild(el('span', { class: 'video__duration', text: 'Short' }));
+  function thumbFor(row) {
+    var holder = el('div', { class: 'thumb' + (row.type === 'shorts' ? ' thumb--short' : '') });
+    if (!/^https:\/\//.test(String(row.thumbnailUrl || ''))) {
+      holder.appendChild(el('div', { class: 'thumb__fallback', text: '—' }));
+      return holder;
     }
-
-    return el('button', { class: 'video', type: 'button', onclick: onPick }, [thumb, body]);
+    var image = el('img', {
+      src: row.thumbnailUrl,
+      alt: '',
+      loading: 'lazy',
+      referrerpolicy: 'no-referrer'
+    });
+    image.addEventListener('error', function () {
+      image.remove();
+      holder.appendChild(el('div', { class: 'thumb__fallback', text: '—' }));
+    });
+    holder.appendChild(image);
+    return holder;
   }
 
   /* ------------------------------------------------------------------ *
@@ -759,151 +814,119 @@
     if (!host) {
       return;
     }
-    var typeRow = el('div', { class: 'chip-row' });
-    S.FILTERS.types.forEach(function (option) {
-      typeRow.appendChild(
-        chip(option.label, state.filters.type === option.key, function () {
-          state.filters.type = option.key;
-          renderFilters();
-          renderOutliers();
-        })
-      );
-    });
-    S.FILTERS.thresholds.forEach(function (option) {
-      typeRow.appendChild(
-        chip(option.label, Number(state.filters.minMultiplier) === Number(option.key), function () {
-          state.filters.minMultiplier = option.key;
-          renderFilters();
-          renderOutliers();
-        })
-      );
-    });
-
-    var sortRow = el('div', { class: 'chip-row' });
-    sortRow.appendChild(
-      chip('Small channels <50K', state.filters.smallOnly, function () {
-        state.filters.smallOnly = !state.filters.smallOnly;
+    S.FILTER_TYPES.forEach(function (entry) {
+      var button = el('button', {
+        class: 'seg__btn' + (state.filters.type === entry.key ? ' is-active' : ''),
+        type: 'button',
+        role: 'tab',
+        'aria-selected': state.filters.type === entry.key ? 'true' : 'false',
+        text: entry.label
+      });
+      button.addEventListener('click', function () {
+        state.filters.type = entry.key;
         renderFilters();
         renderOutliers();
-      })
-    );
-    S.FILTERS.sorts.forEach(function (option) {
-      sortRow.appendChild(
-        chip('Sort: ' + option.label, state.filters.sort === option.key, function () {
-          state.filters.sort = option.key;
-          renderFilters();
-          renderOutliers();
-        })
-      );
-    });
-
-    host.appendChild(typeRow);
-    host.appendChild(sortRow);
-  }
-
-  function chip(label, active, onPick) {
-    return el('button', {
-      class: 'chip' + (active ? ' is-active' : ''),
-      type: 'button',
-      text: label,
-      'aria-pressed': active ? 'true' : 'false',
-      onclick: onPick
+      });
+      host.appendChild(button);
     });
   }
 
   function renderOutliers() {
-    var list = clear($('outlier-list'));
-    var summary = clear($('outlier-summary'));
-    var rows = state.outliers.rows || [];
+    var host = clear($('outlier-list'));
+    var summaryNode = $('outliers-summary');
+    if (!host) {
+      return;
+    }
+    var rows = S.applyFilters(state.outliers.rows, state.filters);
+    var summary = state.outliers.summary;
+    if (summaryNode) {
+      summaryNode.textContent = summary
+        ? summary.count +
+          ' results · ' +
+          summary.outliers +
+          ' outliers · median ' +
+          (summary.medianMultiplier || 0) +
+          'x'
+        : 'Search a niche to score live results against each channel median.';
+    }
     if (rows.length === 0) {
-      list.appendChild(emptyBox(state.outliers.keyword ? 'No scorable videos for “' + state.outliers.keyword + '”.' : 'Scan a niche to see live breakouts.'));
-      return;
-    }
-    var visible = S.applyFilters(rows, state.filters);
-    var stats = S.summarize(visible);
-
-    [
-      ['Videos', String(stats.count)],
-      ['Outliers ≥2x', String(stats.outliers)],
-      ['Median multiplier', stats.medianMultiplier > 0 ? stats.medianMultiplier + 'x' : 'No Data'],
-      ['Small channels', String(stats.smallChannels)]
-    ].forEach(function (pair) {
-      summary.appendChild(
-        el('div', { class: 'summary__cell' }, [
-          el('span', { class: 'summary__label', text: pair[0] }),
-          el('span', { class: 'summary__value', text: pair[1] })
-        ])
-      );
-    });
-
-    if (visible.length === 0) {
-      list.appendChild(emptyBox('Nothing matches these filters. Relax the multiplier or clear the small-channel switch.'));
-      return;
-    }
-    visible.forEach(function (row) {
-      list.appendChild(
-        videoRow(row, function () {
-          openOptimize(row.videoId, row);
+      host.appendChild(
+        el('div', {
+          class: 'empty',
+          text: state.outliers.rows.length === 0 ? 'No scan yet.' : 'No result matches this filter.'
         })
       );
+      return;
+    }
+    rows.forEach(function (row) {
+      var topLine = el('div', { class: 'row row--between' }, [
+        el('span', {
+          class: 'row__meta',
+          text:
+            (row.channelName || 'unknown channel') +
+            (row.channelSubs ? ' · ' + S.compactCount(row.channelSubs) : '') +
+            ' · ' +
+            S.compactCount(row.views) +
+            ' views'
+        }),
+        row.multiplier === null
+          ? el('span', { class: 'badge badge--muted', text: 'No baseline' })
+          : el('span', { class: 'badge', text: row.multiplier + 'x' })
+      ]);
+      var button = el('button', { class: 'row-card', type: 'button' }, [
+        thumbFor(row),
+        el('div', { class: 'row-card__body' }, [
+          el('span', { class: 'row-card__title', text: row.title || 'Untitled' }),
+          topLine,
+          el('span', {
+            class: 'row__meta',
+            text:
+              S.compactCount(row.vph) +
+              ' vph · ' +
+              S.relativeAge(row.ageDays) +
+              (row.type === 'shorts' ? ' · Short' : '') +
+              (row.keyword ? ' · ' + row.keyword : '')
+          })
+        ])
+      ]);
+      button.addEventListener('click', function () {
+        openOptimize(row.videoId);
+      });
+      host.appendChild(button);
     });
   }
 
-  async function scan() {
-    if (state.busy.scan) {
-      return;
-    }
+  async function scanNiche() {
     var input = $('niche-input');
-    var keyword = String((input && input.value) || state.niche || '').trim();
-    if (!keyword) {
-      say('outlier-status', 'Type a niche first — for example “minecraft” or “ai tools”.', 'bad');
+    var query = String((input && input.value) || '').trim();
+    if (!query) {
+      say('outlier-status', 'Type a niche or keyword first.', 'bad');
       return;
     }
-    state.busy.scan = true;
+    if (!invoke) {
+      say('outlier-status', reason(new Error('the local bridge is missing')), 'bad');
+      return;
+    }
     var button = $('btn-scan');
     if (button) {
       button.disabled = true;
     }
+    say('outlier-status', 'Searching “' + query + '” on YouTube…', 'busy');
     try {
-      state.niche = keyword;
-      saveString('vc:niche', keyword);
-      say('outlier-status', 'Reading live search results for “' + keyword + '”…', 'busy');
-      var html = await extract.fetchHtml(S.searchUrl(keyword, state.filters.type), { language: pageLanguage() });
-      var items = yt.parseSearchResults(html, {});
-      if (state.filters.type !== 'long') {
-        items = items.concat(yt.parseShortsPage(html, {}));
-      }
-      var seen = Object.create(null);
-      items = items.filter(function (item) {
-        if (!item || !item.videoId || seen[item.videoId]) {
-          return false;
-        }
-        seen[item.videoId] = true;
-        return true;
-      });
-      if (items.length === 0) {
-        say('outlier-status', 'YouTube returned no videos for that query.', 'bad');
-        return;
-      }
-      items = items.slice(0, MAX_OUTLIER_ITEMS);
-      say('outlier-status', 'Measuring channel baselines…', 'busy');
-      var medians = await attachBaselines(items, $('outlier-status'));
-      var rows = S.buildOutlierRows(items, medians, { keyword: keyword });
-      state.outliers = { rows: rows, keyword: keyword, summary: S.summarize(rows), at: Date.now() };
+      var items = await searchItems(query);
+      say('outlier-status', 'Measuring channel medians for ' + items.length + ' results…', 'busy');
+      var medians = await attachBaselines(items, MAX_BASELINES);
+      var rows = S.buildOutlierRows(items, medians, { keyword: query });
+      state.outliers = { keyword: query, rows: rows, summary: S.summarize(rows) };
       renderOutliers();
-      renderIdeas();
-      var out = rows.filter(function (row) {
-        return row.isOutlier;
-      }).length;
       say(
         'outlier-status',
-        'Scored ' + rows.length + ' videos · ' + out + ' at 2x or better · ' + Object.keys(medians).length + ' channel baselines measured.',
+        'Scored ' + rows.length + ' results against ' + Object.keys(medians).length + ' channel baselines.',
         'ok'
       );
     } catch (error) {
       say('outlier-status', reason(error), 'bad');
     } finally {
-      state.busy.scan = false;
       if (button) {
         button.disabled = false;
       }
@@ -914,571 +937,1096 @@
    * Ideas
    * ------------------------------------------------------------------ */
 
-  function ideaCards() {
-    var cards = S.ideaCards({
-      channel: state.channel,
-      niche: state.niche,
-      outliers: state.outliers.rows,
-      limit: 8
-    });
-    return cards.filter(function (card) {
-      return !state.ideas.dismissed[card.id];
-    });
+  function ideaVisible(card) {
+    return !state.ideas.dismissed[card.id];
+  }
+
+  function activeDeck() {
+    return state.ideas.deck.filter(ideaVisible);
   }
 
   function renderIdeas() {
-    var list = clear($('ideas-list'));
-    var status = $('ideas-status');
-    if (!list) {
+    var deck = activeDeck();
+    var deckNode = $('ideas-deck');
+    var emptyNode = $('ideas-empty');
+    var card = $('idea-card');
+    if (!deckNode || !card) {
       return;
     }
-    var cards = ideaCards();
-    if (cards.length === 0) {
-      list.appendChild(emptyBox('Connect a channel or scan a niche — ideas are generated from what VidCraft measured.'));
-      if (status) {
-        status.textContent = 'Nothing measured yet.';
+
+    if (deck.length === 0) {
+      deckNode.hidden = true;
+      if (emptyNode) {
+        emptyNode.hidden = false;
       }
       return;
     }
-    if (status) {
-      status.textContent =
-        cards.length +
-        ' ideas from ' +
-        (state.niche ? '“' + state.niche + '”' : 'your channel') +
-        ' · ' +
-        Object.keys(state.ideas.saved).length +
-        ' saved';
+
+    if (state.ideas.index >= deck.length) {
+      state.ideas.index = 0;
+    }
+    var idea = deck[state.ideas.index];
+    deckNode.hidden = false;
+    if (emptyNode) {
+      emptyNode.hidden = true;
     }
 
-    cards.forEach(function (card) {
-      var saved = Boolean(state.ideas.saved[card.id]);
-      list.appendChild(
-        el('article', { class: 'idea' }, [
-          el('div', { class: 'idea__badges' }, [
-            badge(card.angle, 'info'),
-            badge('Competition ' + card.competition, card.competitionTone === 'bad' ? 'bad' : card.competitionTone === 'worth' ? 'gold' : 'good'),
-            badge('Potential ' + card.potential, card.potentialTone === 'goldmine' ? 'gold' : card.potentialTone === 'worth' ? 'good' : 'info')
-          ]),
-          el('h3', { class: 'idea__title', text: card.title }),
-          el('p', { class: 'idea__why', text: card.why }),
-          el('div', { class: 'idea__actions' }, [
-            el('button', {
-              class: 'btn btn--primary btn--sm',
-              type: 'button',
-              text: 'Generate plan',
-              onclick: function () {
-                showPlan(card);
-              }
-            }),
-            el('button', {
-              class: 'btn btn--sm' + (saved ? ' btn--ghost' : ''),
-              type: 'button',
-              text: saved ? 'Saved' : 'Save',
-              onclick: function () {
-                toggleSaved(card);
-              }
-            }),
-            el('button', {
-              class: 'btn btn--sm btn--ghost',
-              type: 'button',
-              text: 'Dismiss',
-              onclick: function () {
-                state.ideas.dismissed[card.id] = Date.now();
-                saveJSON('vc:ideas:dismissed', state.ideas.dismissed);
-                renderIdeas();
-              }
-            })
-          ])
+    var counter = $('idea-counter');
+    if (counter) {
+      counter.textContent = state.ideas.index + 1 + ' of ' + deck.length;
+    }
+    var source = $('ideas-source');
+    if (source) {
+      source.textContent =
+        idea.resultCount + ' live results · ' + idea.measuredChannels + ' channels measured';
+    }
+
+    clear(card);
+    card.appendChild(el('h2', { class: 'idea-card__topic', text: idea.title }));
+
+    var predictionClass =
+      idea.prediction === 'High'
+        ? 'dot dot--positive'
+        : idea.prediction === 'Medium'
+          ? 'dot dot--warning'
+          : 'dot';
+    card.appendChild(
+      el('div', { class: 'row' }, [
+        el('span', { class: 'prediction' }, [
+          el('span', { class: predictionClass }),
+          el('span', { text: idea.prediction + ' chance' })
+        ]),
+        el('span', {
+          class: 'badge' + (idea.competition === null ? ' badge--muted' : ''),
+          text: idea.competition === null ? 'No Data' : 'Competition ' + idea.competition
+        })
+      ])
+    );
+
+    card.appendChild(el('p', { class: 'idea-card__reason', text: idea.reason }));
+
+    card.appendChild(
+      el('div', { class: 'idea-card__numbers' }, [
+        el('span', {}, [el('strong', { text: S.compactCount(idea.medianViews) }), ' median views']),
+        el('span', {}, [el('strong', { text: S.compactCount(idea.velocity) }), ' vph']),
+        el('span', {}, [
+          el('strong', { text: String(idea.outliers) }),
+          idea.outliers === 1 ? ' outlier' : ' outliers'
         ])
-      );
-    });
+      ])
+    );
+
+    var saveButton = $('btn-idea-save');
+    if (saveButton) {
+      saveButton.textContent = state.ideas.saved[idea.id] ? 'Saved' : 'Save';
+    }
+    var prev = $('btn-idea-prev');
+    var next = $('btn-idea-next');
+    if (prev) {
+      prev.disabled = deck.length < 2;
+    }
+    if (next) {
+      next.disabled = deck.length < 2;
+    }
   }
 
-  function toggleSaved(card) {
-    if (state.ideas.saved[card.id]) {
-      delete state.ideas.saved[card.id];
-    } else {
-      state.ideas.saved[card.id] = card;
+  function stepIdea(delta) {
+    var deck = activeDeck();
+    if (deck.length === 0) {
+      return;
     }
-    saveJSON('vc:ideas:saved', state.ideas.saved);
+    state.ideas.index = (state.ideas.index + delta + deck.length) % deck.length;
     renderIdeas();
   }
 
-  function showPlan(card) {
-    var engine = ai.getEngine(state.settings);
-    var plan = S.scriptFor({
-      keyword: card.keyword,
-      engine: engine,
-      multiplier: 0,
-      views: 0,
-      durationSeconds: 480
-    });
-    state.plan = plan;
-    var host = clear($('idea-plan'));
-    if (!host) {
+  /**
+   * The real pipeline: mine seeds from the channel's own uploads, expand each
+   * seed with live autocomplete, then score the real search results.
+   */
+  async function buildIdeaDeck() {
+    if (!invoke) {
+      say('ideas-status', reason(new Error('the local bridge is missing')), 'bad');
       return;
     }
-    host.hidden = false;
-    host.appendChild(
-      el('div', { class: 'card__head' }, [el('h3', { class: 'card__title', text: 'Title, hook and script' }), pill(card.angle, 'good')])
-    );
-    host.appendChild(
-      el('div', { class: 'plan__block' }, [
-        el('span', { class: 'kpi__label', text: 'Best title' }),
-        el('strong', { text: plan.title }),
-        el('span', {
-          class: 'muted',
-          text:
-            'Title audit: ' +
-            Math.round(scoring.seo.titleScore({ keyword: plan.keyword, title: plan.title, description: '', tags: [] })) +
-            '/25. The full 100-point audit runs live in Optimize.'
+    var videos = Object.keys(state.records).length > 0
+      ? Object.keys(state.records).map(function (id) {
+          return state.records[id];
         })
-      ])
-    );
-    if (plan.titles.length > 1) {
-      var titleList = el('div', { class: 'plan__block' }, [el('span', { class: 'kpi__label', text: 'Alternatives' })]);
-      plan.titles.slice(1).forEach(function (entry) {
-        titleList.appendChild(el('div', { class: 'action__line', text: entry.title + '  ·  title score ' + Math.round(entry.score) }));
-      });
-      host.appendChild(titleList);
+      : state.uploads;
+    if (!videos || videos.length === 0) {
+      say('ideas-status', 'Connect a channel first — ideas are mined from its uploads.', 'bad');
+      return;
     }
-    host.appendChild(
-      el('div', { class: 'plan__block' }, [
-        el('span', { class: 'kpi__label', text: '5-second hooks' }),
-        el('div', { class: 'plan__text', text: plan.hooks.join('\n\n') })
-      ])
-    );
-    host.appendChild(
-      el('div', { class: 'plan__block' }, [
-        el('span', { class: 'kpi__label', text: 'Full script' }),
-        el('div', { class: 'plan__text', text: plan.script })
-      ])
-    );
-    host.appendChild(
-      el('div', { class: 'plan__block' }, [
-        el('span', { class: 'kpi__label', text: 'Description' }),
-        el('div', { class: 'plan__text', text: plan.description })
-      ])
-    );
-    host.appendChild(
-      el('div', { class: 'row' }, [
-        el('button', {
-          class: 'btn btn--sm btn--primary',
-          type: 'button',
-          text: 'Copy script',
-          onclick: async function () {
-            await copyText(plan.script);
-            say('ideas-status', 'Script copied.', 'ok');
+
+    var button = $('btn-ideas-build');
+    if (button) {
+      button.disabled = true;
+    }
+    state.ideas.deck = [];
+    state.ideas.index = 0;
+
+    try {
+      var seeds = S.seedPhrases(videos, { limit: MAX_SEEDS });
+      if (seeds.length === 0) {
+        say('ideas-status', 'Those uploads have no usable title or tag words to mine.', 'bad');
+        return;
+      }
+      var queries = [];
+      for (var i = 0; i < seeds.length; i += 1) {
+        var seed = seeds[i].phrase;
+        say(
+          'ideas-status',
+          'Mining “' + seed + '” — ' + (i + 1) + ' of ' + seeds.length + ' seeds…',
+          'busy'
+        );
+        var expanded = [];
+        try {
+          expanded = (await suggest(seed)).slice(0, MAX_QUERIES_PER_SEED);
+        } catch (error) {
+          expanded = [];
+        }
+        [seed].concat(expanded).forEach(function (query) {
+          var clean = String(query || '').trim();
+          if (clean.length >= 4 && queries.indexOf(clean) === -1) {
+            queries.push(clean);
           }
-        }),
-        el('button', {
-          class: 'btn btn--sm',
-          type: 'button',
-          text: 'Copy title',
-          onclick: async function () {
-            await copyText(plan.title);
-            say('ideas-status', 'Title copied.', 'ok');
-          }
-        }),
-        el('button', {
-          class: 'btn btn--sm',
-          type: 'button',
-          text: 'Copy tags',
-          onclick: async function () {
-            await copyText(S.tagsToText(plan.tags));
-            say('ideas-status', 'Tags copied.', 'ok');
-          }
-        }),
-        el('button', {
-          class: 'btn btn--sm btn--ghost',
-          type: 'button',
-          text: 'Open in Optimize',
-          onclick: function () {
-            setSection('optimize');
-            state.optimize.draft = {
-              title: plan.title,
-              description: plan.description,
-              tags: S.tagsToText(plan.tags)
-            };
-            applyDraft();
-            say('optimize-status', 'Draft loaded from the idea. Paste it into YouTube Studio when you are ready.', 'ok');
-          }
-        })
-      ])
-    );
-    host.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      }
+
+      var analyses = [];
+      for (var q = 0; q < queries.length && analyses.length < MAX_ANALYSES; q += 1) {
+        var query = queries[q];
+        say(
+          'ideas-status',
+          'Scoring “' + query + '” — ' + (q + 1) + ' of ' + queries.length + ' live searches…',
+          'busy'
+        );
+        var items;
+        try {
+          items = await searchItems(query);
+        } catch (error) {
+          continue;
+        }
+        var medians = await attachBaselines(items, 3);
+        analyses.push(S.analyzeResults(items, medians, { query: query }));
+      }
+
+      var cards = S.buildIdeas(analyses, { limit: IDEA_LIMIT });
+      state.ideas.deck = cards;
+      state.ideas.index = 0;
+      renderIdeas();
+      say(
+        'ideas-status',
+        cards.length > 0
+          ? cards.length + ' measured ideas from ' + analyses.length + ' live searches.'
+          : 'No usable idea came back from those searches — try another niche.',
+        cards.length > 0 ? 'ok' : 'bad'
+      );
+    } catch (error) {
+      say('ideas-status', reason(error), 'bad');
+    } finally {
+      if (button) {
+        button.disabled = false;
+      }
+    }
+  }
+
+  function currentIdea() {
+    var deck = activeDeck();
+    return deck[state.ideas.index] || null;
+  }
+
+  function dismissIdea() {
+    var idea = currentIdea();
+    if (!idea) {
+      return;
+    }
+    state.ideas.dismissed[idea.id] = { at: Date.now() };
+    saveJSON(STORAGE.dismissed, state.ideas.dismissed);
+    renderIdeas();
+  }
+
+  function saveIdea() {
+    var idea = currentIdea();
+    if (!idea) {
+      return;
+    }
+    state.ideas.saved[idea.id] = idea;
+    saveJSON(STORAGE.saved, state.ideas.saved);
+    renderIdeas();
+    say('ideas-status', 'Saved “' + idea.topic + '” on this device.', 'ok');
+  }
+
+  function openIdeaInCoach() {
+    var idea = currentIdea();
+    if (!idea) {
+      return;
+    }
+    var prompt =
+      'Write a title and a 30-second Shorts script for the topic “' +
+      idea.topic +
+      '”. It measured ' +
+      (idea.competition === null ? 'no competition score' : 'competition ' + idea.competition + '/100') +
+      ', ' +
+      idea.outliers +
+      ' outliers across ' +
+      idea.resultCount +
+      ' live results, median ' +
+      S.compactCount(idea.medianViews) +
+      ' views and median ' +
+      S.compactCount(idea.velocity) +
+      ' views/hour. Keep it consistent with my channel data.';
+    setSection('coach');
+    var input = $('coach-input');
+    if (input) {
+      input.value = prompt;
+      input.focus();
+    }
   }
 
   /* ------------------------------------------------------------------ *
    * Coach
    * ------------------------------------------------------------------ */
 
-  function coachContext() {
-    var video = state.optimize.video;
-    var draft = state.optimize.draft;
-    var top = (state.outliers.rows || []).slice().sort(function (a, b) {
-      return (b.multiplier || 0) - (a.multiplier || 0);
-    })[0];
-    var snapshot = null;
-    if (video) {
-      snapshot = S.seoSnapshot({
-        keyword: state.niche,
-        title: draft.title,
-        description: draft.description,
-        tags: draft.tags,
-        thumbnailScore: state.optimize.thumbScore,
-        likes: video.likes,
-        comments: video.comments,
-        views: video.views,
-        durationSeconds: video.durationSeconds,
-        isShort: (video.durationSeconds || 0) > 0 && video.durationSeconds <= 60
-      });
+  var QUICK_PROMPTS = [
+    {
+      label: 'Audit my channel',
+      prompt:
+        'Audit my channel using the measurements you have. Name the three fixes with the biggest expected impact and cite the numbers for each.'
+    },
+    {
+      label: 'Write 5 viral titles',
+      prompt:
+        'Write 5 titles for my next upload. Base them on my measured recent titles, tags and live outlier results; avoid generic phrasing.'
+    },
+    {
+      label: '30s Shorts script',
+      prompt:
+        'Write a 30-second Shorts script — hook, three beats, payoff — for the candidate with the lowest measured competition.'
+    },
+    {
+      label: 'Analyze a video URL',
+      prompt:
+        'Analyze the video I have open in Optimize: use its real views, views/hour, SEO parts, thumbnail parts and transcript when present.'
     }
-    return {
-      record: video
-        ? {
-            title: draft.title || video.title,
-            views: video.views,
-            tags: S.parseTagInput(draft.tags),
-            hashtags: video.hashtags || [],
-            channel: { id: (video.channel && video.channel.id) || '', name: (video.channel && video.channel.name) || '' }
-          }
-        : { title: '', channel: { id: state.channel && state.channel.channelId, name: state.channel && state.channel.title } },
-      metrics: {
-        views: video ? video.views : 0,
-        vph: video && video.daysSincePublish ? S.vphOf(video.views, video.daysSincePublish) : 0
-      },
-      channelMedianViews: (state.channel && state.channel.median) || 0,
-      audit: snapshot ? { total: snapshot.total, grade: snapshot.grade, tips: snapshot.tips, parts: snapshot.parts } : null,
-      keyword: state.niche,
-      outlier: top
-        ? {
-            multiplier: top.multiplier || 0,
-            tier: top.tier,
-            isOutlier: Boolean(top.isOutlier)
-          }
-        : null
-    };
+  ];
+
+  function renderCoachChips() {
+    var host = clear($('coach-chips'));
+    if (!host) {
+      return;
+    }
+    QUICK_PROMPTS.forEach(function (entry) {
+      var button = el('button', { class: 'chip', type: 'button', text: entry.label });
+      button.addEventListener('click', function () {
+        sendCoach(entry.prompt);
+      });
+      host.appendChild(button);
+    });
   }
 
-  function appendMessage(role, children) {
+  function renderCoachNote() {
+    var note = $('coach-provider-note');
+    if (!note) {
+      return;
+    }
+    var provider = (state.settings.ai && state.settings.ai.provider) || 'off';
+    if (provider === 'off') {
+      note.textContent = 'No model configured — answers use measured facts only. Add a free key in Settings.';
+    } else if (provider === 'local') {
+      note.textContent = 'On-device model at ' + (state.settings.ai.endpoint || '127.0.0.1') + ' — nothing leaves this machine.';
+    } else {
+      note.textContent = 'Streaming from ' + provider + ' with your own key — sent straight to the provider.';
+    }
+  }
+
+  /** Minimal markdown → DOM. Text only: no innerHTML, no HTML passthrough. */
+  function renderMarkdown(host, text) {
+    var lines = String(text || '').split('\n');
+    var list = null;
+    var listTag = '';
+    var paragraph = [];
+    var code = null;
+    var codeLines = [];
+
+    function flushParagraph() {
+      if (paragraph.length === 0) {
+        return;
+      }
+      var p = el('p');
+      appendInline(p, paragraph.join(' '));
+      host.appendChild(p);
+      paragraph = [];
+    }
+
+    function flushList() {
+      if (list) {
+        host.appendChild(list);
+        list = null;
+        listTag = '';
+      }
+    }
+
+    function appendInline(node, raw) {
+      var pattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
+      var last = 0;
+      var match;
+      while ((match = pattern.exec(raw)) !== null) {
+        if (match.index > last) {
+          node.appendChild(doc.createTextNode(raw.slice(last, match.index)));
+        }
+        var token = match[0];
+        if (token.indexOf('**') === 0) {
+          node.appendChild(el('strong', { text: token.slice(2, -2) }));
+        } else if (token.charAt(0) === '`') {
+          node.appendChild(el('code', { text: token.slice(1, -1) }));
+        } else {
+          node.appendChild(el('em', { text: token.slice(1, -1) }));
+        }
+        last = match.index + token.length;
+      }
+      if (last < raw.length) {
+        node.appendChild(doc.createTextNode(raw.slice(last)));
+      }
+    }
+
+    lines.forEach(function (line) {
+      if (/^```/.test(line.trim())) {
+        if (code === null) {
+          flushParagraph();
+          flushList();
+          code = el('pre');
+          codeLines = [];
+        } else {
+          var pre = code;
+          pre.appendChild(el('code', { text: codeLines.join('\n') }));
+          host.appendChild(pre);
+          code = null;
+          codeLines = [];
+        }
+        return;
+      }
+      if (code !== null) {
+        codeLines.push(line);
+        return;
+      }
+      var trimmed = line.trim();
+      if (!trimmed) {
+        flushParagraph();
+        flushList();
+        return;
+      }
+      var heading = trimmed.match(/^#{1,4}\s+(.*)$/);
+      if (heading) {
+        flushParagraph();
+        flushList();
+        host.appendChild(el('h3', { text: heading[1].replace(/[*`]/g, '') }));
+        return;
+      }
+      var bullet = trimmed.match(/^[-*]\s+(.*)$/);
+      if (bullet) {
+        flushParagraph();
+        if (!list || listTag !== 'ul') {
+          flushList();
+          list = el('ul');
+          listTag = 'ul';
+        }
+        var li = el('li');
+        appendInline(li, bullet[1]);
+        list.appendChild(li);
+        return;
+      }
+      var ordered = trimmed.match(/^(\d+)[.)]\s+(.*)$/);
+      if (ordered) {
+        flushParagraph();
+        if (!list || listTag !== 'ol') {
+          flushList();
+          list = el('ol');
+          listTag = 'ol';
+        }
+        var oli = el('li');
+        appendInline(oli, ordered[2]);
+        list.appendChild(oli);
+        return;
+      }
+      flushList();
+      paragraph.push(trimmed);
+    });
+
+    flushParagraph();
+    flushList();
+    if (code !== null) {
+      code.appendChild(el('code', { text: codeLines.join('\n') }));
+      host.appendChild(code);
+    }
+  }
+
+  function activeVideoRecord() {
+    return state.optimize.record;
+  }
+
+  function coachContext() {
+    var channel = state.channel || {};
+    var uploads = state.uploads || [];
+    var records = Object.keys(state.records).map(function (id) {
+      return state.records[id];
+    });
+    var tags = [];
+    Object.keys(state.records).forEach(function (id) {
+      (state.records[id].tags || []).forEach(function (tag) {
+        if (tags.indexOf(tag) === -1 && tags.length < 20) {
+          tags.push(tag);
+        }
+      });
+    });
+    var video = activeVideoRecord();
+    var videoFacts = null;
+    if (video) {
+      var row = S.outlierRow(video, (state.channel && state.channel.median) || 0, {
+        channelName: channel.title,
+        channelSubs: channel.subscribers
+      });
+      videoFacts = {
+        videoId: video.videoId,
+        title: video.title,
+        views: row.views,
+        vph: Math.round(row.vph),
+        multiplier: row.multiplier,
+        likes: Number(video.likes) || 0,
+        comments: Number(video.comments) || 0,
+        ageDays: row.ageDays,
+        tags: (video.tags || []).slice(0, 20)
+      };
+    }
+    var audit = state.optimize.snapshot;
+    var context = {
+      channel: {
+        title: channel.title,
+        handle: channel.handle,
+        subscribers: channel.subscribers,
+        sample: channel.sample
+      },
+      channelMedianViews: channel.median,
+      recentTitles: uploads
+        .slice(0, 10)
+        .map(function (item) {
+          return item.title;
+        }),
+      recentTags: tags,
+      video: videoFacts || undefined,
+      audit: audit
+        ? {
+            total: Math.round(audit.total),
+            grade: audit.grade,
+            tips: audit.tips.map(function (tip) {
+              return { id: tip.id, pointsAvailable: Math.round(tip.pointsAvailable), message: tip.message };
+            })
+          }
+        : undefined,
+      thumbnail: state.optimize.thumbAudit
+        ? {
+            total: Math.round(state.optimize.thumbAudit.total),
+            grade: state.optimize.thumbAudit.grade,
+            tips: state.optimize.thumbAudit.tips.map(function (tip) {
+              return { id: tip.id, pointsAvailable: Math.round(tip.pointsAvailable), message: tip.message };
+            })
+          }
+        : undefined,
+      outliers: (state.outliers.rows || []).slice(0, 5).map(function (row) {
+        return {
+          title: row.title,
+          channel: row.channelName,
+          views: row.views,
+          vph: Math.round(row.vph),
+          multiplier: row.multiplier,
+          keyword: row.keyword
+        };
+      }),
+      ideas: (state.ideas.deck || []).slice(0, 5).map(function (idea) {
+        return {
+          topic: idea.topic,
+          competition: idea.competition,
+          velocity: idea.velocity,
+          prediction: idea.prediction,
+          outliers: idea.outliers,
+          reason: idea.reason
+        };
+      }),
+      transcriptExcerpt: state.optimize.transcript
+        ? S.transcriptPreview(S.transcriptText(state.optimize.transcript.segments, { stamps: false }), 1500)
+        : '',
+      records: records.length
+    };
+    delete context.records;
+    return context;
+  }
+
+  function coachBubble(role, content) {
+    var bubble = el('div', { class: 'bubble bubble--' + role });
+    if (role === 'assistant') {
+      renderMarkdown(bubble, content);
+    } else if (role === 'system') {
+      bubble.textContent = content;
+    } else {
+      bubble.textContent = content;
+    }
+    return bubble;
+  }
+
+  function appendCoach(role, content) {
+    var log = $('coach-log');
+    if (!log) {
+      return;
+    }
+    log.appendChild(coachBubble(role, content));
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function renderCoachLog() {
+    var log = clear($('coach-log'));
+    if (!log) {
+      return;
+    }
+    if (state.coach.messages.length === 0) {
+      log.appendChild(
+        coachBubble(
+          'system',
+          'VidCraft Coach. Every answer is grounded in the numbers this app measured — the channel median, real view counts, views per hour, SEO parts and live search results.'
+        )
+      );
+      return;
+    }
+    state.coach.messages.forEach(function (message) {
+      log.appendChild(coachBubble(message.role, message.content));
+    });
+    if (state.coach.busy) {
+      log.appendChild(el('div', { class: 'typing', text: 'thinking…' }));
+    }
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function aiConfigured() {
+    var config = state.settings.ai || {};
+    if (!config.provider || config.provider === 'off') {
+      return false;
+    }
+    if (config.provider === 'local') {
+      return Boolean(config.endpoint);
+    }
+    return Boolean(config.key);
+  }
+
+  async function askModel(question, history) {
+    var config = state.settings.ai || {};
+    var messages = S.coachMessages({ question: question, context: coachContext(), history: history });
+    var reply = await bridge.ai({
+      provider: config.provider,
+      model: config.model || null,
+      apiKey: config.key || null,
+      endpoint: config.endpoint || null,
+      messages: messages,
+      temperature: 0.6,
+      maxTokens: 1200,
+      stream: true
+    });
+    return reply && reply.text ? String(reply.text) : '';
+  }
+
+  /**
+   * Subscribes to the `vc_ai_delta` event Rust emits while a streamed answer
+   * arrives. Returns the unlisten function (a no-op when the shell has no event
+   * API, e.g. in the test harness without the event stub).
+   */
+  async function subscribeAiDeltas(handler) {
+    var eventApi = tauri && tauri.event;
+    if (!eventApi || typeof eventApi.listen !== 'function') {
+      return function () {};
+    }
+    try {
+      var unlisten = await eventApi.listen('vc_ai_delta', function (event) {
+        var payload = event && event.payload;
+        if (payload && typeof payload.text === 'string' && payload.text) {
+          handler(payload.text);
+        }
+      });
+      return function () {
+        if (typeof unlisten === 'function') {
+          try {
+            unlisten();
+          } catch (error) {
+            /* the window may already be gone */
+          }
+        }
+      };
+    } catch (error) {
+      return function () {};
+    }
+  }
+
+  /** Opens the bubble the streamed tokens are painted into. */
+  function openStreamingBubble() {
     var log = $('coach-log');
     if (!log) {
       return null;
     }
-    var message = el('div', { class: 'msg' + (role === 'user' ? ' msg--user' : '') }, [
-      el('span', { class: 'msg__role', text: role === 'user' ? 'You' : 'VidCraft Coach' })
-    ].concat(children || []));
-    log.appendChild(message);
-    log.lastChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    return message;
+    var node = el('div', { class: 'bubble bubble--assistant' });
+    node.appendChild(el('span', { class: 'typing', text: 'thinking…' }));
+    log.appendChild(node);
+    log.scrollTop = log.scrollHeight;
+    return node;
   }
 
-  function actionList(actions) {
-    var list = el('div', { class: 'parts' });
-    (actions || []).slice(0, 5).forEach(function (action) {
-      list.appendChild(
-        el('div', { class: 'action action--' + (action.severity || 'idea') }, [
-          el('span', { class: 'action__title', text: action.title }),
-          el('span', { class: 'action__line', text: action.why }),
-          el('span', { class: 'action__line', text: action.how })
-        ])
-      );
-    });
-    return list;
-  }
-
-  function measuredShortsSplit() {
-    var rows = state.channel && state.channel.videos ? state.channel.videos : [];
-    if (rows.length < 3) {
-      return null;
-    }
-    var shorts = [];
-    var longs = [];
-    rows.forEach(function (video) {
-      var type = S.classify(video);
-      var vph = S.vphOf(video.views, video.daysSincePublish);
-      if (type === 'shorts') {
-        shorts.push(vph);
-      } else {
-        longs.push(vph);
-      }
-    });
-    return {
-      shorts: shorts.length > 0 ? scoring.metrics.median(shorts) : null,
-      longs: longs.length > 0 ? scoring.metrics.median(longs) : null,
-      shortsCount: shorts.length,
-      longsCount: longs.length
-    };
-  }
-
-  function answerQuestion(question) {
-    var text = String(question || '').toLowerCase();
-    var context = coachContext();
-    var plan = ai.coach(context);
-    var parts = [];
-
-    if (/(how long|length|shorts or long|60 second)/.test(text)) {
-      var split = measuredShortsSplit();
-      if (split && (split.shorts || split.longs)) {
-        parts.push(
-          el('p', {
-            class: 'msg__headline',
-            text:
-              'From your last ' +
-              (split.shortsCount + split.longsCount) +
-              ' uploads: Shorts median ' +
-              (split.shorts !== null ? S.compactCount(Math.round(split.shorts)) : 'No Data') +
-              ' VPH, long-form median ' +
-              (split.longs !== null ? S.compactCount(Math.round(split.longs)) : 'No Data') +
-              ' VPH.'
-          })
-        );
-        parts.push(
-          el('p', {
-            class: 'muted',
-            text:
-              split.shorts !== null && split.longs !== null && split.shorts > split.longs
-                ? 'Shorts are converting faster per hour on your channel, so lead with a Short that points at the long-form follow-up.'
-                : 'Long-form is holding views per hour better on your channel, so treat Shorts as the trailer and keep the depth in long-form.'
-          })
-        );
-      } else {
-        parts.push(el('p', { class: 'msg__headline', text: 'Not enough uploads measured yet — connect a channel and VidCraft will compare Shorts and long-form VPH.' }));
-      }
-    } else if (/(ctr|click|thumbnail|impr)/.test(text)) {
-      var video = state.optimize.video;
-      if (video) {
-        parts.push(
-          el('p', {
-            class: 'msg__headline',
-            text:
-              'CTR is not public data, so here is the click-side evidence VidCraft can measure for “' +
-              (video.title || video.videoId) +
-              '”.'
-          })
-        );
-        var thumbAudit = state.optimize.thumbAudit;
-        if (thumbAudit) {
-          parts.push(
-            el('p', {
-              class: 'muted',
-              text: 'Thumbnail audit: ' + thumbAudit.total + '/100 (grade ' + thumbAudit.grade + ').'
-            })
-          );
-          parts.push(actionList(thumbAudit.parts.filter(function (part) {
-            return part.earned / part.possible < 0.8;
-          }).map(function (part) {
-            return {
-              title: part.label + ' ' + Math.round(part.earned) + '/' + part.possible,
-              why: 'Thumbnail legibility points available: ' + Math.round(part.possible - part.earned) + '.',
-              how: 'Run the thumbnail audit in Optimize after editing the image.',
-              severity: part.earned / part.possible < 0.5 ? 'critical' : 'warning'
-            };
-          })));
-        } else {
-          parts.push(el('p', { class: 'muted', text: 'Run “Audit thumbnail (100 pts)” in Optimize and I can break the click-side score down part by part.' }));
-        }
-      } else {
-        parts.push(el('p', { class: 'msg__headline', text: 'Load a video in Optimize first — then I can audit its thumbnail and title for click-side weaknesses.' }));
-      }
-    } else if (/(next|upload|idea|what should)/.test(text)) {
-      var cards = ideaCards().slice(0, 3);
-      if (cards.length > 0) {
-        parts.push(el('p', { class: 'msg__headline', text: 'Three angles worth your next upload, ranked by measured potential:' }));
-        cards.forEach(function (card) {
-          parts.push(
-            el('div', { class: 'action' }, [
-              el('span', { class: 'action__title', text: card.title }),
-              el('span', { class: 'action__line', text: card.why }),
-              el('span', { class: 'action__line', text: 'Competition ' + card.competition + '/100 · Potential ' + card.potential + '/100' })
-            ])
-          );
-        });
-      } else {
-        parts.push(el('p', { class: 'msg__headline', text: 'Scan a niche in Outliers first and the idea queue fills itself.' }));
-      }
-    } else if (/(title|headline)/.test(text)) {
-      var keyword = state.niche || (state.optimize.video && state.optimize.video.title) || '';
-      var titles = ai.titleIdeas({ keyword: keyword }, state.settings);
-      parts.push(el('p', { class: 'msg__headline', text: 'Title rewrites scored by the same 25-point title audit:' }));
-      titles.forEach(function (entry) {
-        parts.push(
-          el('div', { class: 'action' }, [
-            el('span', { class: 'action__title', text: entry.title }),
-            el('span', { class: 'action__line', text: Math.round(entry.score) + '/25 title score · ' + entry.length + ' characters' })
-          ])
-        );
-      });
-    }
-
-    parts.unshift(el('p', { class: 'msg__headline', text: plan.headline }));
-    parts.push(actionList(plan.actions));
-    if (plan.tagIdeas && plan.tagIdeas.length > 0) {
-      parts.push(
-        el('p', {
-          class: 'muted',
-          text: 'Tag starters: ' + plan.tagIdeas.slice(0, 8).join(', ')
-        })
-      );
-    }
-    appendMessage('coach', parts);
-  }
-
-  async function askCoach(question, options) {
-    var text = String(question || '').trim();
-    if (!text) {
+  /** Cheap text while tokens arrive; markdown once the answer is complete. */
+  function paintStreamingBubble(node, text) {
+    if (!node) {
       return;
     }
-    if (!options || !options.silent) {
-      appendMessage('user', [el('p', { class: 'msg__headline', text: text })]);
+    node.textContent = text;
+    var log = $('coach-log');
+    if (log) {
+      log.scrollTop = log.scrollHeight;
     }
+  }
+
+  /** Facts-only answer used when no model is configured. Never prose. */
+  function factsAnswer(question) {
+    var facts = S.offlineFacts(coachContext());
+    var head = 'Model off — here is what the app measured for: “' + question + '”.';
+    if (facts.length === 0) {
+      return (
+        head +
+        '\n\nNo measurements are loaded yet. Connect a channel on Home, scan a niche on Outliers, or open a video in Optimize, then ask again. Enable a model in Settings for written strategy.'
+      );
+    }
+    return (
+      head +
+      '\n\n' +
+      facts
+        .map(function (fact) {
+          return '- ' + fact;
+        })
+        .join('\n') +
+      '\n\nSet a model in Settings (on-device server or a free key) to turn these measurements into titles, hooks and scripts.'
+    );
+  }
+
+  async function sendCoach(prompt) {
     var input = $('coach-input');
-    if (input) {
+    var question = String(prompt || (input && input.value) || '').trim();
+    if (!question) {
+      return;
+    }
+    if (input && !prompt) {
       input.value = '';
     }
-    var videoMatch = S.videoInput(text);
-    if (videoMatch) {
-      await breakdown(videoMatch);
+    if (!invoke) {
+      say('coach-status', reason(new Error('the local bridge is missing')), 'bad');
       return;
     }
-    say('coach-status', 'Answering from your measurements…', 'busy');
-    try {
-      answerQuestion(text);
-      say('coach-status', '');
-    } catch (error) {
-      say('coach-status', reason(error), 'bad');
+    if (state.coach.busy) {
+      return;
     }
-  }
 
-  async function breakdown(videoInput) {
-    if (state.busy.breakdown) {
-      return;
-    }
-    state.busy.breakdown = true;
-    say('coach-status', 'Reading the public watch page…', 'busy');
-    try {
-      var record = await extract.readWatchPage(videoInput.url, { language: pageLanguage() });
-      if (!record || !record.videoId) {
-        say('coach-status', 'That page had no video data.', 'bad');
-        return;
-      }
-      var metrics = extract.computeMetrics(record);
-      var baseline = null;
-      if (record.channel && record.channel.id) {
-        baseline = await baselineFor(record.channel.id);
-      }
-      var multiplier =
-        baseline && baseline.median && baseline.median > 0 ? S.roundTo(record.views / baseline.median, 2) : null;
-      var thumb = null;
-      say('coach-status', 'Measuring the thumbnail…', 'busy');
-      try {
-        thumb = await measureRemoteThumbnail(record.thumbnailUrl);
-      } catch (error) {
-        thumb = null;
-      }
-      var audit = scoring.seo.audit(extract.auditInput(record, { thumbnailScore: thumb ? thumb.audit.total : 0 }));
-      var keyword = (record.hashtags && record.hashtags[0]) || (record.tags && record.tags[0]) || record.title;
-      var plan = S.scriptFor({
-        keyword: keyword,
-        engine: ai.getEngine(state.settings),
-        views: record.views,
-        multiplier: multiplier || 0
+    var history = state.coach.messages
+      .filter(function (message) {
+        return message.role !== 'system';
+      })
+      .slice(-8)
+      .map(function (message) {
+        return { role: message.role, content: message.content };
       });
 
-      var parts = [
-        el('p', { class: 'msg__headline', text: record.title || record.videoId }),
-        el('div', { class: 'kpis' }, [
-          kpi('Views', S.compactCount(record.views), metrics.ageDays === null ? 'age: No Data' : S.relativeAge(metrics.ageDays)),
-          kpi('VPH', S.compactCount(Math.round(metrics.vph)), 'views per hour'),
-          kpi('Engagement', metrics.views > 0 ? metrics.engagementRate.toFixed(2) + '%' : 'No Data', '(likes + comments) ÷ views'),
-          kpi('Multiplier', multiplier === null ? 'No Data' : multiplier + 'x', baseline && baseline.median ? 'vs ' + S.compactCount(baseline.median) + ' median' : 'no baseline')
-        ]),
-        el('div', { class: 'plan__block' }, [
-          el('span', { class: 'kpi__label', text: 'Why it worked' }),
-          el('p', {
-            class: 'muted',
-            text:
-              (multiplier === null
-                ? 'No baseline could be measured for this channel, so VidCraft will not claim an outlier verdict. '
-                : 'It runs at ' + multiplier + 'x the channel median (' + scoring.outlier.viralTier(multiplier) + ' tier) and ' + S.compactCount(Math.round(metrics.vph)) + ' views per hour. ') +
-              'SEO audit: ' + audit.total + '/100 (grade ' + audit.grade + '). ' +
-              (thumb ? 'Thumbnail legibility: ' + thumb.audit.total + '/100.' : 'Thumbnail could not be decoded, so legibility is No Data.')
-          })
-        ]),
-        el('div', { class: 'plan__block' }, [
-          el('span', { class: 'kpi__label', text: '5 high-CTR title rewrites' }),
-          el('div', { class: 'plan__text', text: plan.titles.map(function (entry) {
-            return Math.round(entry.score) + '/25 · ' + entry.title;
-          }).join('\n') })
-        ]),
-        el('div', { class: 'plan__block' }, [
-          el('span', { class: 'kpi__label', text: '5-second hooks' }),
-          el('div', { class: 'plan__text', text: plan.hooks.join('\n\n') })
-        ]),
-        el('div', { class: 'plan__block' }, [
-          el('span', { class: 'kpi__label', text: 'Full script' }),
-          el('div', { class: 'plan__text', text: plan.script })
-        ]),
-        el('div', { class: 'plan__block' }, [
-          el('span', { class: 'kpi__label', text: 'Description' }),
-          el('div', { class: 'plan__text', text: plan.description })
-        ]),
-        el('div', { class: 'plan__block' }, [
-          el('span', { class: 'kpi__label', text: 'Tags' }),
-          el('div', { class: 'plan__text', text: S.tagsToText(plan.tags) })
-        ]),
-        el('div', { class: 'row' }, [
-          el('button', {
-            class: 'btn btn--sm btn--primary',
-            type: 'button',
-            text: 'Copy script',
-            onclick: async function () {
-              await copyText(plan.script);
-              say('coach-status', 'Script copied.', 'ok');
-            }
-          }),
-          el('button', {
-            class: 'btn btn--sm',
-            type: 'button',
-            text: 'Copy tags',
-            onclick: async function () {
-              await copyText(S.tagsToText(plan.tags));
-              say('coach-status', 'Tags copied.', 'ok');
-            }
-          }),
-          el('button', {
-            class: 'btn btn--sm btn--ghost',
-            type: 'button',
-            text: 'Open in Optimize',
-            onclick: function () {
-              state.optimize.draft = {
-                title: plan.title,
-                description: plan.description,
-                tags: S.tagsToText(plan.tags)
-              };
-              state.optimize.video = record;
-              state.optimize.thumbScore = thumb ? thumb.audit.total : 0;
-              state.optimize.thumbAudit = thumb ? thumb.audit : null;
-              setSection('optimize');
-              applyDraft();
-              renderWorkspace();
-            }
-          })
-        ])
-      ];
-      appendMessage('coach', parts);
-      say('coach-status', 'Breakdown ready.', 'ok');
+    var configured = aiConfigured();
+    state.coach.messages.push({ role: 'user', content: question });
+    state.coach.busy = true;
+    renderCoachLog();
+    say('coach-status', configured ? 'Waiting for the model…' : 'Reading measurements…', 'busy');
+
+    var bubble = null;
+    var streamed = '';
+    var stopListening = function () {};
+    if (configured) {
+      bubble = openStreamingBubble();
+      stopListening = await subscribeAiDeltas(function (text) {
+        streamed += text;
+        paintStreamingBubble(bubble, streamed);
+        say('coach-status', 'Streaming from ' + (state.settings.ai.provider || 'the model') + '…', 'busy');
+      });
+    }
+
+    try {
+      var answer;
+      if (configured) {
+        answer = await askModel(question, history);
+        if (!answer && streamed) {
+          answer = streamed;
+        }
+      } else {
+        answer = factsAnswer(question);
+      }
+      state.coach.messages.push({ role: 'assistant', content: answer });
+      say('coach-status', configured ? 'Answered by your model.' : 'Measurement-only answer.', 'ok');
     } catch (error) {
-      say('coach-status', reason(error), 'bad');
+      var message = reason(error);
+      state.coach.messages.push({
+        role: 'system',
+        content: 'Model call failed: ' + message + ' The measurements are still available below.'
+      });
+      state.coach.messages.push({ role: 'assistant', content: factsAnswer(question) });
+      say('coach-status', message, 'bad');
     } finally {
-      state.busy.breakdown = false;
+      stopListening();
+      state.coach.busy = false;
+      renderCoachLog();
     }
   }
 
   /* ------------------------------------------------------------------ *
    * Optimize
    * ------------------------------------------------------------------ */
+
+  /**
+   * Scores either the published listing or the draft the user is editing.
+   * `draft` is optional: measuring the channel's uploads scores what YouTube
+   * currently shows, while the Optimize screen scores the live edits.
+   */
+  function snapshotFor(record, keyword, draft) {
+    var listing = draft || {
+      title: record.title || '',
+      description: record.description || '',
+      tags: S.tagsToText(record.tags || [])
+    };
+    return S.seoSnapshot({
+      keyword: keyword || '',
+      title: listing.title || '',
+      description: listing.description || '',
+      tags: listing.tags || '',
+      thumbnailScore: Number(state.optimize.thumbScore) || 0,
+      likes: Number(record.likes) || 0,
+      comments: Number(record.comments) || 0,
+      views: Number(record.views) || 0,
+      durationSeconds: Number(record.durationSeconds) || 0,
+      isShort: Boolean(record.isShort)
+    });
+  }
+
+  function renderPicker() {
+    var picker = clear($('optimize-picker'));
+    if (!picker) {
+      return;
+    }
+    var videos = state.uploads || [];
+    picker.appendChild(
+      el('option', {
+        value: '',
+        text:
+          videos.length > 0
+            ? 'Pick one of your ' + videos.length + ' recent uploads'
+            : 'Connect a channel to list uploads'
+      })
+    );
+    videos.forEach(function (video) {
+      picker.appendChild(
+        el('option', { value: video.videoId, text: String(video.title || video.videoId).slice(0, 70) })
+      );
+    });
+    if (state.optimize.record && state.optimize.record.videoId) {
+      picker.value = state.optimize.record.videoId;
+    }
+  }
+
+  async function openOptimize(videoRef) {
+    var ref = S.videoInput(videoRef);
+    if (!ref) {
+      say('optimize-status', 'That is not a YouTube video reference.', 'bad');
+      return;
+    }
+    setSection('optimize');
+    say('optimize-status', 'Reading the public watch page…', 'busy');
+    try {
+      var record = await extract.readWatchPage(ref.url, { language: pageLanguage() });
+      if (!record || !record.videoId) {
+        say('optimize-status', 'Nothing to optimize on that page.', 'bad');
+        return;
+      }
+      state.optimize.record = record;
+      state.records[record.videoId] = record;
+      state.optimize.thumbScore = 0;
+      state.optimize.thumbAudit = null;
+      state.optimize.transcript = null;
+      state.optimize.draft = {
+        title: record.title || '',
+        description: record.description || '',
+        tags: S.tagsToText(record.tags || [])
+      };
+      var saved = state.optimize.drafts[record.videoId];
+      if (saved) {
+        state.optimize.draft = {
+          title: saved.title || state.optimize.draft.title,
+          description: saved.description || state.optimize.draft.description,
+          tags: saved.tags || state.optimize.draft.tags
+        };
+      }
+      applyDraft();
+      renderOptimize();
+      var pickerNode = $('optimize-picker');
+      if (pickerNode) {
+        pickerNode.value = record.videoId;
+      }
+      loadKeywordChips();
+      say('optimize-status', 'Loaded. Edit anything — the ring moves with you.', 'ok');
+    } catch (error) {
+      say('optimize-status', reason(error), 'bad');
+    }
+  }
+
+  function applyDraft() {
+    var draft = state.optimize.draft;
+    var title = $('opt-title');
+    var description = $('opt-description');
+    var tags = $('opt-tags');
+    if (title) {
+      title.value = draft.title || '';
+    }
+    if (description) {
+      description.value = draft.description || '';
+    }
+    if (tags) {
+      tags.value = draft.tags || '';
+    }
+  }
+
+  function renderOptimize() {
+    var panel = $('optimize-panel');
+    var record = state.optimize.record;
+    if (!panel) {
+      return;
+    }
+    panel.hidden = !record;
+    if (!record) {
+      return;
+    }
+    renderScore();
+    renderTagChips();
+    renderFeedPreview();
+    renderTranscript();
+  }
+
+  function renderScore() {
+    var record = state.optimize.record;
+    if (!record) {
+      return;
+    }
+    var snapshot = snapshotFor(record, state.outliers.keyword || '', state.optimize.draft);
+    state.optimize.snapshot = snapshot;
+
+    var ring = $('opt-ring');
+    if (ring) {
+      ring.innerHTML = charts.donutGauge(snapshot.total, {
+        size: 88,
+        stroke: 8,
+        color: snapshot.color,
+        grade: snapshot.grade,
+        label: 'SEO score ' + Math.round(snapshot.total) + ' of 100, grade ' + snapshot.grade
+      });
+    }
+    var label = $('opt-score-label');
+    if (label) {
+      label.textContent = 'SEO ' + Math.round(snapshot.total) + '/100 · ' + snapshot.grade;
+    }
+    var fix = $('opt-top-fix');
+    if (fix) {
+      fix.textContent = snapshot.topFix
+        ? snapshot.topFix.message + ' (+' + Math.round(snapshot.topFix.pointsAvailable) + ' pts)'
+        : 'This listing is complete — nothing measurable is missing.';
+    }
+
+    var titleCount = $('opt-title-count');
+    if (titleCount) {
+      titleCount.textContent = state.optimize.draft.title.length + '/100';
+    }
+    var tagCount = $('opt-tag-count');
+    if (tagCount) {
+      var tags = S.parseTagInput(state.optimize.draft.tags);
+      tagCount.textContent = tags.length + (tags.length === 1 ? ' tag' : ' tags');
+    }
+
+    var parts = clear($('opt-parts'));
+    if (parts) {
+      snapshot.parts.forEach(function (part) {
+        var ratio = part.possible > 0 ? part.earned / part.possible : 0;
+        var dotClass = ratio >= 0.8 ? 'dot dot--positive' : ratio >= 0.5 ? 'dot dot--warning' : 'dot dot--danger';
+        parts.appendChild(
+          el('div', { class: 'part' }, [
+            el('div', { class: 'part__top' }, [
+              el('span', { class: 'row', style: 'gap:6px' }, [
+                el('span', { class: dotClass }),
+                el('span', { text: part.label })
+              ]),
+              el('span', { text: Math.round(part.earned) + '/' + part.possible })
+            ]),
+            el('div', { class: 'part__track' }, [
+              el('div', {
+                class: 'part__fill',
+                style: 'width:' + Math.round(ratio * 100) + '%'
+              })
+            ])
+          ])
+        );
+      });
+    }
+  }
+
+  function renderTagChips() {
+    var host = clear($('keyword-chips'));
+    if (!host) {
+      return;
+    }
+    var tags = S.parseTagInput(state.optimize.draft.tags);
+    if (tags.length === 0) {
+      host.appendChild(el('span', { class: 'muted', text: 'No tags yet.' }));
+      return;
+    }
+    tags.forEach(function (tag) {
+      var button = el('button', { class: 'chip', type: 'button', text: tag + ' ×' });
+      button.setAttribute('aria-label', 'Remove tag ' + tag);
+      button.addEventListener('click', function () {
+        var next = S.parseTagInput(state.optimize.draft.tags).filter(function (item) {
+          return item !== tag;
+        });
+        state.optimize.draft.tags = S.tagsToText(next);
+        var input = $('opt-tags');
+        if (input) {
+          input.value = state.optimize.draft.tags;
+        }
+        renderScore();
+        renderTagChips();
+      });
+      host.appendChild(button);
+    });
+  }
+
+  async function loadKeywordChips() {
+    if (!invoke) {
+      return;
+    }
+    var record = state.optimize.record;
+    var keyword = (state.outliers.keyword || (record && record.title) || '').trim();
+    if (!keyword) {
+      return;
+    }
+    var host = $('keyword-chips');
+    if (host) {
+      host.appendChild(el('span', { class: 'muted', text: 'Loading live suggestions…' }));
+    }
+    try {
+      var suggestions = await suggest(keyword);
+      var chips = S.keywordSuggestions({
+        keyword: keyword,
+        suggestions: suggestions,
+        existing: state.optimize.draft.tags,
+        limit: 10
+      });
+      var target = clear($('keyword-chips'));
+      if (!target) {
+        return;
+      }
+      renderTagChips();
+      if (chips.length === 0) {
+        return;
+      }
+      target.appendChild(el('span', { class: 'muted', text: 'Live autocomplete:' }));
+      chips.forEach(function (value) {
+        var button = el('button', { class: 'chip chip--add', type: 'button', text: '+ ' + value });
+        button.addEventListener('click', function () {
+          var tags = S.parseTagInput(state.optimize.draft.tags);
+          if (tags.indexOf(value) !== -1 || tags.length >= 500) {
+            return;
+          }
+          tags.push(value);
+          state.optimize.draft.tags = S.tagsToText(tags);
+          var input = $('opt-tags');
+          if (input) {
+            input.value = state.optimize.draft.tags;
+          }
+          renderScore();
+          loadKeywordChips();
+        });
+        target.appendChild(button);
+      });
+    } catch (error) {
+      var fallback = clear($('keyword-chips'));
+      if (fallback) {
+        renderTagChips();
+      }
+    }
+  }
+
+  function renderFeedPreview() {
+    var stage = $('feed-preview');
+    if (!stage) {
+      return;
+    }
+    var record = state.optimize.record;
+    var draft = state.optimize.draft;
+    if (!record) {
+      clear(stage);
+      return;
+    }
+    var thumb =
+      record.thumbnailUrl ||
+      (record.videoId ? 'https://i.ytimg.com/vi/' + record.videoId + '/hqdefault.jpg' : '');
+    stage.innerHTML = S.feedCardHtml({
+      title: draft.title || 'Your title appears here',
+      channelName: (state.channel && state.channel.title) || (record.channel && record.channel.name) || 'Your channel',
+      viewsText: S.compactCount(record.views) + ' views',
+      ageText: S.relativeAge(record.daysSincePublish),
+      durationText: record.durationSeconds ? charts.formatDuration(record.durationSeconds) : '—',
+      thumbnailUrl: thumb,
+      avatarUrl: (state.channel && state.channel.avatarUrl) || '',
+      mode: state.optimize.preview.mode,
+      theme: state.optimize.preview.theme
+    });
+    renderOverlay();
+  }
+
+  function renderOverlay() {
+    var stage = $('feed-preview');
+    if (!stage) {
+      return;
+    }
+    var thumb = stage.querySelector('.yt-card__thumb');
+    if (!thumb) {
+      return;
+    }
+    var existing = thumb.querySelector('.thumb-overlay');
+    if (existing) {
+      existing.remove();
+    }
+    var textNode = $('thumb-text');
+    var colorNode = $('thumb-color');
+    var text = String((textNode && textNode.value) || '').trim();
+    var colour = String((colorNode && colorNode.value) || '#ffffff');
+    var safeColour = /^#[0-9a-f]{6}$/i.test(colour) ? colour : '#ffffff';
+    if (text) {
+      thumb.appendChild(
+        el('div', { class: 'thumb-overlay', style: 'color:' + safeColour }, [
+          el('span', { class: 'thumb-overlay__box', text: text })
+        ])
+      );
+    }
+    var ratio = S.contrastRatio(safeColour, '#000000');
+    say(
+      'thumb-contrast',
+      text
+        ? 'Overlay contrast on the black scrim: ' +
+          ratio.toFixed(2) +
+          ':1 — ' +
+          (ratio >= 4.5 ? 'passes WCAG AA.' : 'fails AA — pick a lighter colour.')
+        : 'Type overlay text to measure its contrast against the scrim.',
+      text ? (ratio >= 4.5 ? 'ok' : 'bad') : ''
+    );
+  }
 
   async function measureRemoteThumbnail(url) {
     if (!/^https:\/\//.test(String(url || ''))) {
@@ -1509,265 +2057,10 @@
     };
   }
 
-  async function openOptimize(videoId, hint) {
-    var id = S.videoInput(videoId);
-    if (!id) {
-      say('optimize-status', 'That is not a YouTube video reference.', 'bad');
-      return;
-    }
-    setSection('optimize');
-    say('optimize-status', 'Reading the public watch page…', 'busy');
-    try {
-      var record = await extract.readWatchPage(id.url, { language: pageLanguage() });
-      if (!record || !record.videoId) {
-        say('optimize-status', 'Nothing to optimize on that page.', 'bad');
-        return;
-      }
-      state.optimize.video = record;
-      state.optimize.thumbScore = 0;
-      state.optimize.thumbAudit = null;
-      state.optimize.transcript = null;
-      state.optimize.draft = {
-        title: record.title || '',
-        description: record.description || '',
-        tags: S.tagsToText(record.tags || [])
-      };
-      if (hint && hint.channelSubs && record.channel) {
-        record.channel.subscribers = hint.channelSubs;
-      }
-      applyDraft();
-      renderWorkspace();
-      loadKeywordChips();
-      say('optimize-status', 'Loaded. Edit and watch the score ring move.', 'ok');
-    } catch (error) {
-      say('optimize-status', reason(error), 'bad');
-    }
-  }
-
-  function applyDraft() {
-    var draft = state.optimize.draft;
-    var title = $('opt-title');
-    var description = $('opt-description');
-    var tags = $('opt-tags');
-    if (title) {
-      title.value = draft.title || '';
-    }
-    if (description) {
-      description.value = draft.description || '';
-    }
-    if (tags) {
-      tags.value = draft.tags || '';
-    }
-  }
-
-  function renderWorkspace() {
-    var workspace = $('optimize-workspace');
-    if (workspace) {
-      workspace.hidden = !state.optimize.video;
-    }
-    renderScore();
-    renderFeedPreview();
-    renderTranscript();
-  }
-
-  function currentSnapshot() {
-    var video = state.optimize.video || {};
-    var duration = Number(video.durationSeconds) || 0;
-    return S.seoSnapshot({
-      keyword: state.niche,
-      title: state.optimize.draft.title,
-      description: state.optimize.draft.description,
-      tags: state.optimize.draft.tags,
-      thumbnailScore: state.optimize.thumbScore,
-      likes: video.likes,
-      comments: video.comments,
-      views: video.views,
-      durationSeconds: duration,
-      isShort: duration > 0 && duration <= 60
-    });
-  }
-
-  function renderScore() {
-    if (!state.optimize.video) {
-      return;
-    }
-    var snapshot = currentSnapshot();
-    var ring = $('opt-ring');
-    if (ring) {
-      ring.innerHTML = charts.donutGauge(snapshot.total, {
-        size: 92,
-        stroke: 9,
-        color: snapshot.color,
-        grade: snapshot.grade,
-        label: 'SEO score ' + Math.round(snapshot.total) + ' of 100, grade ' + snapshot.grade
-      });
-    }
-    var label = $('opt-score-label');
-    if (label) {
-      label.textContent = snapshot.grade + ' · ' + Math.round(snapshot.total) + '/100 SEO';
-    }
-    var tipNode = $('opt-next-tip');
-    if (tipNode) {
-      tipNode.textContent = snapshot.tips.length > 0 ? snapshot.tips[0].message : 'This listing is complete — ship it.';
-    }
-
-    var titleCount = $('opt-title-count');
-    if (titleCount) {
-      titleCount.textContent = String(state.optimize.draft.title.length) + '/100';
-    }
-    var tagCount = $('opt-tag-count');
-    if (tagCount) {
-      var tags = S.parseTagInput(state.optimize.draft.tags);
-      tagCount.textContent = tags.length + (tags.length === 1 ? ' tag' : ' tags');
-    }
-
-    var partsHost = clear($('opt-parts'));
-    if (partsHost) {
-      snapshot.parts.forEach(function (part) {
-        var ratio = part.possible > 0 ? part.earned / part.possible : 0;
-        var color = ratio >= 0.8 ? '#34d399' : ratio >= 0.5 ? '#fbbf24' : '#f87171';
-        partsHost.appendChild(
-          el('div', { class: 'part' }, [
-            el('div', { class: 'part__top' }, [
-              el('span', { text: part.label }),
-              el('span', { text: Math.round(part.earned) + '/' + part.possible })
-            ]),
-            el('div', { class: 'part__track' }, [
-              el('div', { class: 'part__fill', style: 'width:' + Math.round(ratio * 100) + '%;background:' + color })
-            ])
-          ])
-        );
-      });
-    }
-
-    var tipsHost = clear($('opt-tips'));
-    if (tipsHost) {
-      snapshot.tips.slice(0, 4).forEach(function (tip) {
-        tipsHost.appendChild(
-          el('li', { class: 'tips__item tips__item--' + tip.severity }, [
-            el('strong', { text: tip.id + ' · ' + Math.round(tip.pointsAvailable) + ' pts available' }),
-            el('span', { text: tip.message })
-          ])
-        );
-      });
-    }
-  }
-
-  function renderFeedPreview() {
-    var stage = $('feed-preview');
-    if (!stage) {
-      return;
-    }
-    var video = state.optimize.video;
-    var draft = state.optimize.draft;
-    var thumb =
-      (video && video.thumbnailUrl) ||
-      (video && video.videoId ? 'https://i.ytimg.com/vi/' + video.videoId + '/hqdefault.jpg' : '');
-    var age = video && video.daysSincePublish !== null && video.daysSincePublish !== undefined ? S.relativeAge(video.daysSincePublish) : 'No Data';
-    var views = video ? S.compactCount(video.views) + ' views' : 'No Data';
-    stage.innerHTML = S.feedCardHtml({
-      title: draft.title || 'Your title appears here',
-      channelName: (state.channel && state.channel.title) || (video && video.channel && video.channel.name) || 'Your channel',
-      viewsText: views,
-      ageText: age,
-      durationText: video && video.durationSeconds ? charts.formatDuration(video.durationSeconds) : '—',
-      thumbnailUrl: thumb,
-      avatarUrl: (state.channel && state.channel.avatarUrl) || '',
-      mode: state.optimize.feedMode,
-      theme: state.optimize.feedTheme
-    });
-    renderOverlay();
-  }
-
-  function renderOverlay() {
-    var stage = $('feed-preview');
-    if (!stage) {
-      return;
-    }
-    var thumb = stage.querySelector('.yt-card__thumb');
-    if (!thumb) {
-      return;
-    }
-    var existing = thumb.querySelector('.thumb-overlay');
-    if (existing) {
-      existing.remove();
-    }
-    var textNode = $('thumb-text');
-    var colorNode = $('thumb-color');
-    var text = String((textNode && textNode.value) || '').trim();
-    var colour = (colorNode && colorNode.value) || '#ffffff';
-    if (text) {
-      thumb.appendChild(
-        el('div', { class: 'thumb-overlay', style: 'color:' + (/^#[0-9a-f]{6}$/i.test(colour) ? colour : '#ffffff') }, [
-          el('span', { class: 'thumb-overlay__box', text: text })
-        ])
-      );
-    }
-    var ratio = S.contrastRatio(colour, '#000000');
-    say(
-      'contrast-status',
-      text
-        ? 'Contrast on the black scrim: ' + ratio.toFixed(2) + ':1 — ' + (ratio >= 4.5 ? 'passes WCAG AA.' : 'fails AA, pick a lighter colour.')
-        : 'Type overlay text to measure its contrast against the scrim.',
-      text ? (ratio >= 4.5 ? 'ok' : 'bad') : ''
-    );
-  }
-
-  async function loadKeywordChips() {
-    var host = clear($('keyword-chips'));
-    if (!host) {
-      return;
-    }
-    var keyword = state.niche || (state.optimize.video && state.optimize.video.title) || '';
-    var suggestions = [];
-    try {
-      var payload = await extract.fetchHtml(S.suggestUrl(keyword, language()), { language: pageLanguage() });
-      suggestions = yt.parseSuggestions(payload);
-    } catch (error) {
-      suggestions = [];
-    }
-    var engine = ai.getEngine(state.settings);
-    var engineTags = keyword
-      ? engine.suggestTags({ keyword: keyword, existing: S.parseTagInput(state.optimize.draft.tags), limit: 12 })
-      : [];
-    var chips = S.keywordSuggestions({
-      keyword: keyword,
-      suggestions: suggestions.concat(engineTags),
-      existing: state.optimize.draft.tags,
-      limit: 12
-    });
-    if (chips.length === 0) {
-      host.appendChild(el('span', { class: 'muted', text: 'No keyword suggestions for this video yet.' }));
-      return;
-    }
-    chips.forEach(function (keyword) {
-      var button = el('button', {
-        class: 'chip chip--add',
-        type: 'button',
-        text: '+ ' + keyword
-      });
-      button.addEventListener('click', function () {
-        var tags = S.parseTagInput(state.optimize.draft.tags);
-        if (tags.length >= 500 || tags.indexOf(keyword) !== -1) {
-          button.remove();
-          return;
-        }
-        tags.push(keyword);
-        state.optimize.draft.tags = S.tagsToText(tags);
-        var tagsInput = $('opt-tags');
-        if (tagsInput) {
-          tagsInput.value = state.optimize.draft.tags;
-        }
-        renderScore();
-        button.remove();
-      });
-      host.appendChild(button);
-    });
-  }
-
   async function runThumbnailAudit() {
-    var video = state.optimize.video;
-    if (!video) {
+    var record = state.optimize.record;
+    if (!record) {
+      say('optimize-status', 'Load a video first.', 'bad');
       return;
     }
     var button = $('btn-thumb-audit');
@@ -1776,7 +2069,8 @@
     }
     try {
       var result = await measureRemoteThumbnail(
-        video.thumbnailUrl || (video.videoId ? 'https://i.ytimg.com/vi/' + video.videoId + '/maxresdefault.jpg' : '')
+        record.thumbnailUrl ||
+          (record.videoId ? 'https://i.ytimg.com/vi/' + record.videoId + '/maxresdefault.jpg' : '')
       );
       state.optimize.thumbScore = result.audit.total;
       state.optimize.thumbAudit = result.audit;
@@ -1789,8 +2083,6 @@
           ])
         );
         result.audit.parts.forEach(function (part) {
-          var ratio = part.possible > 0 ? part.earned / part.possible : 0;
-          var color = ratio >= 0.8 ? '#34d399' : ratio >= 0.5 ? '#fbbf24' : '#f87171';
           host.appendChild(
             el('div', { class: 'part' }, [
               el('div', { class: 'part__top' }, [
@@ -1798,7 +2090,13 @@
                 el('span', { text: Math.round(part.earned) + '/' + part.possible })
               ]),
               el('div', { class: 'part__track' }, [
-                el('div', { class: 'part__fill', style: 'width:' + Math.round(ratio * 100) + '%;background:' + color })
+                el('div', {
+                  class: 'part__fill',
+                  style:
+                    'width:' +
+                    Math.round((part.possible > 0 ? part.earned / part.possible : 0) * 100) +
+                    '%'
+                })
               ])
             ])
           );
@@ -1809,13 +2107,23 @@
         host.appendChild(
           el('p', {
             class: 'muted',
-            text: 'Sampled ' + result.measured.sampledWidth + '×' + result.measured.sampledHeight + ' px from the ' + result.measured.width + '×' + result.measured.height + ' source.'
+            text:
+              'Sampled ' +
+              result.measured.sampledWidth +
+              '×' +
+              result.measured.sampledHeight +
+              ' px from the ' +
+              result.measured.width +
+              '×' +
+              result.measured.height +
+              ' source.'
           })
         );
       }
       renderScore();
+      say('optimize-status', 'Thumbnail measured from the real image bytes.', 'ok');
     } catch (error) {
-      say('contrast-status', reason(error), 'bad');
+      say('optimize-status', reason(error), 'bad');
     } finally {
       if (button) {
         button.disabled = false;
@@ -1825,69 +2133,36 @@
 
   function renderTranscript() {
     var host = clear($('transcript-box'));
+    var chaptersHost = clear($('transcript-chapters'));
     if (!host) {
       return;
     }
     var transcript = state.optimize.transcript;
     if (!transcript) {
-      host.appendChild(emptyBox('Transcript not loaded. VidCraft reads public captions only.'));
+      host.hidden = true;
       return;
     }
+    host.hidden = false;
     if (!transcript.segments || transcript.segments.length === 0) {
-      host.appendChild(emptyBox('No captions published for this video — No Data.'));
+      host.textContent = 'No captions published for this video — No Data.';
       return;
     }
-    host.appendChild(
-      el('div', { class: 'transcript__text', text: S.transcriptText(transcript.segments) })
-    );
-    var chapters = S.chaptersFromTranscript(transcript.segments, 4);
-    if (chapters.length > 0) {
-      var chipRow = el('div', { class: 'chip-row' });
-      chapters.forEach(function (chapter) {
-        chipRow.appendChild(el('span', { class: 'chip', text: charts.formatDuration(chapter.startSeconds) + ' ' + chapter.title }));
+    host.textContent = S.transcriptText(transcript.segments);
+    if (chaptersHost) {
+      S.chaptersFromTranscript(transcript.segments, 4).forEach(function (chapter) {
+        chaptersHost.appendChild(
+          el('span', {
+            class: 'chip',
+            text: charts.formatDuration(chapter.startSeconds) + ' · ' + chapter.title
+          })
+        );
       });
-      host.appendChild(chipRow);
     }
-    host.appendChild(
-      el('div', { class: 'row' }, [
-        el('button', {
-          class: 'btn btn--sm',
-          type: 'button',
-          text: 'Copy transcript',
-          onclick: async function () {
-            await copyText(S.transcriptText(transcript.segments, { stamps: false }));
-            say('optimize-status', 'Transcript copied.', 'ok');
-          }
-        }),
-        el('button', {
-          class: 'btn btn--sm btn--ghost',
-          type: 'button',
-          text: 'Append chapters to description',
-          onclick: function () {
-            if (chapters.length === 0) {
-              return;
-            }
-            var block = chapters
-              .map(function (chapter) {
-                return charts.formatDuration(chapter.startSeconds) + ' ' + chapter.title;
-              })
-              .join('\n');
-            state.optimize.draft.description = (state.optimize.draft.description || '').trim() + '\n\nChapters\n' + block;
-            var description = $('opt-description');
-            if (description) {
-              description.value = state.optimize.draft.description;
-            }
-            renderScore();
-            say('optimize-status', 'Chapters appended — the description score just moved.', 'ok');
-          }
-        })
-      ])
-    );
   }
 
   async function loadTranscript() {
-    var video = state.optimize.video;
-    if (!video) {
+    var record = state.optimize.record;
+    if (!record) {
       say('optimize-status', 'Load a video first.', 'bad');
       return;
     }
@@ -1897,13 +2172,17 @@
     }
     say('optimize-status', 'Fetching public captions…', 'busy');
     try {
-      var transcript = await extract.readTranscript(video.videoId, { language: pageLanguage() });
+      var transcript = await extract.readTranscript(record.videoId, { language: pageLanguage() });
       state.optimize.transcript = transcript;
       renderTranscript();
       say(
         'optimize-status',
         transcript.segments.length > 0
-          ? 'Transcript ready (' + transcript.segments.length + ' caption segments, ' + (transcript.language || 'unknown') + ').'
+          ? 'Transcript ready (' +
+            transcript.segments.length +
+            ' segments, ' +
+            (transcript.language || 'unknown') +
+            ').'
           : 'No captions published for this video — No Data.',
         transcript.segments.length > 0 ? 'ok' : 'bad'
       );
@@ -1916,144 +2195,216 @@
     }
   }
 
+  function saveDraft() {
+    var record = state.optimize.record;
+    if (!record) {
+      return;
+    }
+    state.optimize.drafts[record.videoId] = {
+      title: state.optimize.draft.title,
+      description: state.optimize.draft.description,
+      tags: state.optimize.draft.tags,
+      at: Date.now()
+    };
+    saveJSON(STORAGE.draft, state.optimize.drafts);
+    say('optimize-status', 'Draft saved on this device.', 'ok');
+  }
+
   /* ------------------------------------------------------------------ *
    * Settings
    * ------------------------------------------------------------------ */
 
-  function applyTheme(theme) {
-    var value = theme === 'light' ? 'light' : 'dark';
-    doc.documentElement.setAttribute('data-theme', value);
-    doc.body.setAttribute('data-theme', value);
-    var button = $('btn-toggle-theme');
-    if (button) {
-      button.textContent = value === 'light' ? 'Switch to dark' : 'Switch to light';
+  function renderSettings() {
+    var ai = state.settings.ai || {};
+    var provider = $('ai-provider');
+    if (provider) {
+      provider.value = ai.provider || 'off';
+    }
+    var key = $('ai-key');
+    if (key) {
+      key.value = ai.key || '';
+    }
+    var model = $('ai-model');
+    if (model) {
+      model.value = ai.model || '';
+    }
+    var endpoint = $('ai-endpoint');
+    if (endpoint) {
+      endpoint.value = ai.endpoint || 'http://127.0.0.1:11434/v1';
+    }
+    var languageSelect = $('setting-language');
+    if (languageSelect && languageSelect.options.length === 0) {
+      LANGUAGE_OPTIONS.forEach(function (entry) {
+        languageSelect.appendChild(el('option', { value: entry[0], text: entry[1] }));
+      });
+    }
+    if (languageSelect) {
+      languageSelect.value = state.settings.language || 'en';
+    }
+    renderAiFields();
+    renderAppInfo();
+  }
+
+  function renderAiFields() {
+    var provider = ($('ai-provider') && $('ai-provider').value) || 'off';
+    var keyField = $('ai-key');
+    var keyWrap = keyField && keyField.closest('.field');
+    if (keyWrap) {
+      keyWrap.hidden = provider === 'off' || provider === 'local';
+    }
+    var endpointField = $('ai-endpoint-field');
+    if (endpointField) {
+      endpointField.hidden = provider !== 'local';
+    }
+    var modelField = $('ai-model');
+    var modelWrap = modelField && modelField.closest('.field');
+    if (modelWrap) {
+      modelWrap.hidden = provider === 'off';
     }
   }
 
-  function renderEngine() {
-    var chip = $('engine-chip');
-    var host = $('settings-engine');
-    var coachTier = $('coach-tier');
-    var info;
+  function saveSettings() {
+    var provider = ($('ai-provider') && $('ai-provider').value) || 'off';
+    var key = String(($('ai-key') && $('ai-key').value) || '').trim();
+    var model = String(($('ai-model') && $('ai-model').value) || '').trim();
+    var endpoint = String(($('ai-endpoint') && $('ai-endpoint').value) || '').trim();
+    var languageSelect = $('setting-language');
+
+    if (provider === 'local' && !/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?/.test(endpoint)) {
+      say('ai-status', 'The local endpoint must be loopback (127.0.0.1, localhost or ::1).', 'bad');
+      return;
+    }
+    if ((provider === 'gemini' || provider === 'groq' || provider === 'openrouter') && !key) {
+      say('ai-status', 'That provider needs your own key. It is stored on this device only.', 'bad');
+      return;
+    }
+
+    state.settings.ai = {
+      provider: provider,
+      key: key,
+      model: model,
+      endpoint: endpoint || 'http://127.0.0.1:11434/v1'
+    };
+    state.settings.language = (languageSelect && languageSelect.value) || 'en';
+    saveJSON(STORAGE.settings, state.settings);
+    renderCoachNote();
+    say('ai-status', provider === 'off' ? 'Model off — answers use measured facts.' : 'Saved. Coach uses ' + provider + '.', 'ok');
+  }
+
+  async function testModel() {
+    if (!invoke) {
+      say('ai-status', reason(new Error('the local bridge is missing')), 'bad');
+      return;
+    }
+    saveSettings();
+    if (!aiConfigured()) {
+      say('ai-status', 'Configure a provider first.', 'bad');
+      return;
+    }
+    var button = $('btn-test-ai');
+    if (button) {
+      button.disabled = true;
+    }
+    say('ai-status', 'Calling ' + state.settings.ai.provider + '…', 'busy');
     try {
-      info = ai.describeTier(ai.getEngine(state.settings));
+      var reply = await askModel('Reply with the single word READY.', []);
+      say('ai-status', 'Connected. The model answered: “' + reply.slice(0, 80) + '”', 'ok');
     } catch (error) {
-      info = { tier: 'instant', label: 'Deterministic engine' };
-    }
-    if (chip) {
-      chip.textContent = info.tier === 'instant' ? 'on-device' : 'local model';
-    }
-    if (coachTier) {
-      coachTier.textContent = info.tier === 'instant' ? 'deterministic' : 'local model';
-    }
-    if (host) {
-      host.textContent =
-        info.tier === 'instant'
-          ? 'Deterministic engine active — titles, tags, outlines and coaching are generated from your measurements with no model and no network.'
-          : 'Local model detected at ' + (state.settings.localEndpoint || 'a local endpoint') + ' — VidCraft still falls back to the deterministic engine when it is unreachable.';
+      say('ai-status', reason(error), 'bad');
+    } finally {
+      if (button) {
+        button.disabled = false;
+      }
     }
   }
 
   async function renderAppInfo() {
-    if (!invoke) {
-      say('settings-status', 'The local bridge is unavailable in this window.', 'bad');
+    var host = $('app-info');
+    if (!host) {
       return;
     }
-    try {
-      var info = await bridge.info();
-      var version = $('settings-version');
-      var platform = $('settings-platform');
-      var dataDir = $('settings-data-dir');
-      if (version) {
-        version.textContent = info.version || S.VERSION;
+    clear(host);
+    var rows = [
+      ['Version', S.VERSION],
+      ['Provider', (state.settings.ai && state.settings.ai.provider) || 'off'],
+      ['Storage', 'localStorage on this device'],
+      ['Telemetry', 'none']
+    ];
+    if (invoke) {
+      try {
+        var info = await bridge.info();
+        rows[1] = ['Version', info.version || S.VERSION];
+        rows.push(['Platform', (info.platform || 'unknown') + ' · ' + (info.arch || 'unknown')]);
+        rows.push(['Data folder', info.data_dir || 'No Data']);
+      } catch (error) {
+        rows.push(['Bridge', reason(error)]);
       }
-      if (platform) {
-        platform.textContent = (info.platform || 'unknown') + ' · ' + (info.arch || 'unknown');
-      }
-      if (dataDir) {
-        dataDir.textContent = info.data_dir || 'No Data';
-      }
-    } catch (error) {
-      say('settings-status', reason(error), 'bad');
+    } else {
+      rows.push(['Bridge', 'unavailable in this window']);
     }
-  }
-
-  function renderSettings() {
-    var select = $('setting-language');
-    if (select) {
-      select.value = state.settings.language || 'en';
-    }
-    var endpoint = $('setting-endpoint');
-    if (endpoint) {
-      endpoint.value = state.settings.localEndpoint || '';
-    }
-    applyTheme(state.settings.theme);
-    renderEngine();
-    renderAppInfo();
-  }
-
-  function saveSettings() {
-    var select = $('setting-language');
-    var endpoint = $('setting-endpoint');
-    state.settings.language = (select && select.value) || 'en';
-    state.settings.localEndpoint = String((endpoint && endpoint.value) || '').trim();
-    if (state.settings.localEndpoint && !/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/.test(state.settings.localEndpoint)) {
-      say('settings-status', 'The model endpoint must be on this machine (127.0.0.1, localhost or ::1).', 'bad');
-      return;
-    }
-    saveJSON('vc:settings', state.settings);
-    ai.resetEngine();
-    renderEngine();
-    say('settings-status', 'Saved. The local engine was reloaded.', 'ok');
-  }
-
-  function toggleTheme() {
-    state.settings.theme = (state.settings.theme === 'light' ? 'dark' : 'light');
-    saveJSON('vc:settings', state.settings);
-    applyTheme(state.settings.theme);
-    renderFeedPreview();
+    rows.forEach(function (row) {
+      host.appendChild(el('dt', { text: row[0] }));
+      host.appendChild(el('dd', { text: row[1] }));
+    });
   }
 
   async function exportData() {
     var dump = {};
-    ['vc:settings', 'vc:channel', 'vc:niche', 'vc:ideas:saved', 'vc:ideas:dismissed', 'vc:baselines'].forEach(function (key) {
+    [
+      STORAGE.settings,
+      STORAGE.channel,
+      STORAGE.baselines,
+      STORAGE.saved,
+      STORAGE.dismissed,
+      STORAGE.draft,
+      STORAGE.audits
+    ].forEach(function (key) {
       dump[key] = loadJSON(key, null);
     });
     var stamp = new Date().toISOString().slice(0, 10);
-    var name = 'vidcraft-export-' + stamp + '.json';
     try {
-      var path = await bridge.write(name, JSON.stringify(dump, null, 2));
-      say('data-status', 'Exported to ' + path, 'ok');
+      var path = await bridge.write('vidcraft-export-' + stamp + '.json', JSON.stringify(dump, null, 2));
+      say('export-status', 'Exported to ' + path, 'ok');
     } catch (error) {
-      say('data-status', reason(error), 'bad');
+      say('export-status', reason(error), 'bad');
     }
   }
 
   async function wipeData() {
-    ['vc:settings', 'vc:channel', 'vc:niche', 'vc:ideas:saved', 'vc:ideas:dismissed', 'vc:baselines'].forEach(function (key) {
+    Object.keys(STORAGE).forEach(function (key) {
       try {
-        root.localStorage.removeItem(key);
+        root.localStorage.removeItem(STORAGE[key]);
       } catch (error) {
-        /* ignored: storage may be unavailable */
+        /* storage may be unavailable */
       }
     });
     state.channel = null;
-    state.channelStats = null;
-    state.outliers = { rows: [], keyword: '', summary: null, at: 0 };
+    state.uploads = [];
+    state.records = {};
+    state.audits = {};
     state.baselines = {};
-    state.optimize.video = null;
+    state.outliers = { keyword: '', rows: [], summary: null };
+    state.ideas = { deck: [], index: 0, saved: {}, dismissed: {} };
+    state.coach = { messages: [], busy: false, pending: '' };
+    state.optimize.record = null;
+    state.optimize.snapshot = null;
     state.optimize.transcript = null;
+    state.optimize.thumbAudit = null;
+    state.optimize.thumbScore = 0;
     state.optimize.draft = { title: '', description: '', tags: '' };
-    say('data-status', 'Local data deleted. Nothing left this device.', 'ok');
-    setOnboardingVisible(true);
+    state.settings = {
+      language: 'en',
+      ai: { provider: 'off', key: '', model: '', endpoint: 'http://127.0.0.1:11434/v1' }
+    };
     renderHome();
     renderOutliers();
     renderIdeas();
-    renderWorkspace();
-    var picker = $('optimize-picker');
-    if (picker) {
-      clear(picker).appendChild(el('option', { value: '', text: 'Connect a channel to list your uploads' }));
-    }
+    renderOptimize();
+    renderPicker();
+    renderCoachLog();
+    renderCoachNote();
+    renderSettings();
+    say('export-status', 'Local data deleted. Nothing ever left this device.', 'ok');
   }
 
   /* ------------------------------------------------------------------ *
@@ -2065,8 +2416,16 @@
       return;
     }
     state.section = name;
-    Array.prototype.forEach.call(doc.querySelectorAll('.nav-item'), function (button) {
-      var active = button.getAttribute('data-section') === name;
+    doc.body.setAttribute('data-screen', name);
+    Object.keys(SECTIONS).forEach(function (key) {
+      var section = $('section-' + key);
+      if (section) {
+        section.hidden = key !== name;
+      }
+    });
+    var tabs = doc.querySelectorAll('.tab');
+    Array.prototype.forEach.call(tabs, function (button) {
+      var active = button.getAttribute('data-screen') === name;
       button.classList.toggle('is-active', active);
       if (active) {
         button.setAttribute('aria-current', 'page');
@@ -2074,65 +2433,32 @@
         button.removeAttribute('aria-current');
       }
     });
-    var gear = $('btn-settings');
-    if (gear) {
-      gear.setAttribute('aria-current', name === 'settings' ? 'page' : 'false');
-    }
-    Object.keys(SECTIONS).forEach(function (key) {
-      var section = $('section-' + key);
-      if (section) {
-        section.hidden = key !== name;
-      }
-    });
-    var title = $('page-title');
-    var subtitle = $('page-subtitle');
+    var title = $('app-title');
     if (title) {
       title.textContent = SECTIONS[name][0];
     }
+    var subtitle = $('app-subtitle');
     if (subtitle) {
-      subtitle.textContent = SECTIONS[name][1];
-    }
-    if (root.scrollTo) {
-      root.scrollTo({ top: 0, behavior: 'auto' });
-    }
-
-    if (name === 'home') {
-      renderHome();
-    } else if (name === 'outliers') {
-      renderFilters();
-      renderOutliers();
-      var niche = $('niche-input');
-      if (niche && !niche.value) {
-        niche.value = state.niche;
+      if (name === 'coach') {
+        var provider = (state.settings.ai && state.settings.ai.provider) || 'off';
+        subtitle.textContent = provider === 'off' ? 'Measured answers · no model set' : 'Model: ' + provider;
+      } else if (state.channel) {
+        subtitle.textContent =
+          (state.channel.title || 'channel') + (state.channel.handle ? ' · ' + state.channel.handle : '');
+      } else {
+        subtitle.textContent = SECTIONS[name][1] || 'Local-first · no account, no keys';
       }
-    } else if (name === 'ideas') {
-      renderIdeas();
-    } else if (name === 'coach') {
-      renderEngine();
-    } else if (name === 'optimize') {
-      renderPicker();
-      renderWorkspace();
-    } else if (name === 'settings') {
-      renderSettings();
     }
-  }
-
-  function renderPicker() {
-    var picker = $('optimize-picker');
-    if (!picker) {
-      return;
+    var main = $('app-main');
+    if (main) {
+      main.scrollTop = 0;
     }
-    clear(picker);
-    var videos = (state.channel && state.channel.videos) || [];
-    picker.appendChild(
-      el('option', {
-        value: '',
-        text: videos.length > 0 ? 'Pick one of your ' + videos.length + ' recent uploads' : 'Connect a channel to list your uploads'
-      })
-    );
-    videos.forEach(function (video) {
-      picker.appendChild(el('option', { value: video.videoId, text: (video.title || video.videoId).slice(0, 70) }));
-    });
+    if (name === 'coach') {
+      var log = $('coach-log');
+      if (log) {
+        log.scrollTop = log.scrollHeight;
+      }
+    }
   }
 
   /* ------------------------------------------------------------------ *
@@ -2141,18 +2467,43 @@
 
   function wire() {
     doc.addEventListener('click', function (event) {
-      var target = event.target && event.target.closest ? event.target.closest('[data-section]') : null;
-      if (target) {
-        setSection(target.getAttribute('data-section'));
+      var tab = event.target && event.target.closest ? event.target.closest('.tab') : null;
+      if (tab) {
+        setSection(tab.getAttribute('data-screen'));
       }
     });
+
+    var settingsButton = $('btn-settings');
+    if (settingsButton) {
+      settingsButton.addEventListener('click', function () {
+        setSection('settings');
+        renderSettings();
+      });
+    }
+    var closeSettings = $('btn-settings-close');
+    if (closeSettings) {
+      closeSettings.addEventListener('click', function () {
+        setSection('home');
+      });
+    }
+
+    var switchButton = $('btn-switch-channel');
+    if (switchButton) {
+      switchButton.addEventListener('click', function () {
+        var input = $('channel-input');
+        if (input) {
+          input.focus();
+          input.select();
+        }
+        setSection('home');
+      });
+    }
 
     var connectForm = $('connect-form');
     if (connectForm) {
       connectForm.addEventListener('submit', function (event) {
         event.preventDefault();
-        var input = $('channel-input');
-        connect(input && input.value);
+        connect($('channel-input') && $('channel-input').value);
       });
     }
 
@@ -2160,32 +2511,7 @@
     if (scanForm) {
       scanForm.addEventListener('submit', function (event) {
         event.preventDefault();
-        scan();
-      });
-    }
-
-    var coachForm = $('coach-form');
-    if (coachForm) {
-      coachForm.addEventListener('submit', function (event) {
-        event.preventDefault();
-        var input = $('coach-input');
-        askCoach(input && input.value);
-      });
-    }
-
-    var breakdownForm = $('breakdown-form');
-    if (breakdownForm) {
-      breakdownForm.addEventListener('submit', function (event) {
-        event.preventDefault();
-        var input = $('coach-url');
-        var value = String((input && input.value) || '').trim();
-        var match = S.videoInput(value);
-        if (!match) {
-          say('coach-status', 'Paste a YouTube video URL (watch, youtu.be or shorts).', 'bad');
-          return;
-        }
-        appendMessage('user', [el('p', { class: 'msg__headline', text: value })]);
-        breakdown(match);
+        scanNiche();
       });
     }
 
@@ -2193,8 +2519,7 @@
     if (optimizeForm) {
       optimizeForm.addEventListener('submit', function (event) {
         event.preventDefault();
-        var input = $('optimize-url');
-        openOptimize(input && input.value);
+        openOptimize($('optimize-url') && $('optimize-url').value);
       });
     }
 
@@ -2204,6 +2529,43 @@
         if (picker.value) {
           openOptimize(picker.value);
         }
+      });
+    }
+
+    var buildButton = $('btn-ideas-build');
+    if (buildButton) {
+      buildButton.addEventListener('click', buildIdeaDeck);
+    }
+    var dismiss = $('btn-idea-dismiss');
+    if (dismiss) {
+      dismiss.addEventListener('click', dismissIdea);
+    }
+    var save = $('btn-idea-save');
+    if (save) {
+      save.addEventListener('click', saveIdea);
+    }
+    var coachOpen = $('btn-idea-coach');
+    if (coachOpen) {
+      coachOpen.addEventListener('click', openIdeaInCoach);
+    }
+    var prev = $('btn-idea-prev');
+    if (prev) {
+      prev.addEventListener('click', function () {
+        stepIdea(-1);
+      });
+    }
+    var next = $('btn-idea-next');
+    if (next) {
+      next.addEventListener('click', function () {
+        stepIdea(1);
+      });
+    }
+
+    var coachForm = $('coach-form');
+    if (coachForm) {
+      coachForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        sendCoach();
       });
     }
 
@@ -2221,10 +2583,36 @@
           state.optimize.draft.tags = node.value;
         }
         renderScore();
+        if (id === 'opt-tags') {
+          renderTagChips();
+        }
         renderFeedPreview();
       });
     });
 
+    var copyTags = $('btn-copy-tags');
+    if (copyTags) {
+      copyTags.addEventListener('click', async function () {
+        var ok = await copyText(S.parseTagInput(state.optimize.draft.tags).join(', '));
+        say('optimize-status', ok ? 'Tags copied.' : 'Clipboard blocked by the system.', ok ? 'ok' : 'bad');
+      });
+    }
+    var refreshKeywords = $('btn-refresh-keywords');
+    if (refreshKeywords) {
+      refreshKeywords.addEventListener('click', loadKeywordChips);
+    }
+    var saveTags = $('btn-save-tags');
+    if (saveTags) {
+      saveTags.addEventListener('click', saveDraft);
+    }
+    var thumbAudit = $('btn-thumb-audit');
+    if (thumbAudit) {
+      thumbAudit.addEventListener('click', runThumbnailAudit);
+    }
+    var transcriptButton = $('btn-transcript');
+    if (transcriptButton) {
+      transcriptButton.addEventListener('click', loadTranscript);
+    }
     var thumbText = $('thumb-text');
     if (thumbText) {
       thumbText.addEventListener('input', renderOverlay);
@@ -2236,143 +2624,71 @@
 
     var feedMode = $('feed-mode');
     if (feedMode) {
-      feedMode.addEventListener('click', function (event) {
-        var button = event.target.closest('[data-mode]');
-        if (!button) {
-          return;
-        }
-        state.optimize.feedMode = button.getAttribute('data-mode');
-        Array.prototype.forEach.call(feedMode.querySelectorAll('.seg__btn'), function (item) {
-          item.classList.toggle('is-active', item === button);
+      Array.prototype.forEach.call(feedMode.querySelectorAll('.seg__btn'), function (button) {
+        button.addEventListener('click', function () {
+          state.optimize.preview.mode = button.getAttribute('data-mode') === 'desktop' ? 'desktop' : 'mobile';
+          Array.prototype.forEach.call(feedMode.querySelectorAll('.seg__btn'), function (other) {
+            other.classList.toggle('is-active', other === button);
+          });
+          renderFeedPreview();
         });
-        renderFeedPreview();
       });
     }
-
     var feedTheme = $('feed-theme');
     if (feedTheme) {
-      feedTheme.addEventListener('click', function (event) {
-        var button = event.target.closest('[data-theme]');
-        if (!button) {
-          return;
-        }
-        state.optimize.feedTheme = button.getAttribute('data-theme');
-        Array.prototype.forEach.call(feedTheme.querySelectorAll('.seg__btn'), function (item) {
-          item.classList.toggle('is-active', item === button);
+      Array.prototype.forEach.call(feedTheme.querySelectorAll('.seg__btn'), function (button) {
+        button.addEventListener('click', function () {
+          state.optimize.preview.theme = button.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+          Array.prototype.forEach.call(feedTheme.querySelectorAll('.seg__btn'), function (other) {
+            other.classList.toggle('is-active', other === button);
+          });
+          renderFeedPreview();
         });
-        renderFeedPreview();
       });
     }
 
-    var copyTags = $('btn-copy-tags');
-    if (copyTags) {
-      copyTags.addEventListener('click', async function () {
-        var tags = S.parseTagInput(state.optimize.draft.tags);
-        if (tags.length === 0) {
-          say('optimize-status', 'There are no tags to copy yet.', 'bad');
-          return;
-        }
-        await copyText(S.tagsToText(tags));
-        say('optimize-status', tags.length + ' tags copied as a comma-separated list.', 'ok');
-      });
+    ['ai-provider'].forEach(function (id) {
+      var node = $(id);
+      if (node) {
+        node.addEventListener('change', renderAiFields);
+      }
+    });
+    var saveAi = $('btn-save-ai');
+    if (saveAi) {
+      saveAi.addEventListener('click', saveSettings);
     }
-
-    var transcriptButton = $('btn-transcript');
-    if (transcriptButton) {
-      transcriptButton.addEventListener('click', loadTranscript);
+    var testAi = $('btn-test-ai');
+    if (testAi) {
+      testAi.addEventListener('click', testModel);
     }
-
-    var thumbButton = $('btn-thumb-audit');
-    if (thumbButton) {
-      thumbButton.addEventListener('click', runThumbnailAudit);
-    }
-
-    var refreshIdeas = $('btn-refresh-ideas');
-    if (refreshIdeas) {
-      refreshIdeas.addEventListener('click', function () {
-        renderIdeas();
-        say('ideas-status', 'Queue rebuilt from the latest measurements.', 'ok');
-      });
-    }
-
-    var saveButton = $('btn-save-settings');
-    if (saveButton) {
-      saveButton.addEventListener('click', saveSettings);
-    }
-    var themeButton = $('btn-toggle-theme');
-    if (themeButton) {
-      themeButton.addEventListener('click', toggleTheme);
-    }
-    var exportButton = $('btn-export-json');
+    var exportButton = $('btn-export');
     if (exportButton) {
       exportButton.addEventListener('click', exportData);
     }
     var wipe = $('btn-wipe');
     if (wipe) {
-      wipe.addEventListener('click', wipeData);
-    }
-    var copyDir = $('btn-copy-datadir');
-    if (copyDir) {
-      copyDir.addEventListener('click', async function () {
-        var node = $('settings-data-dir');
-        var value = node ? node.textContent : '';
-        var ok = await copyText(value);
-        say('data-status', ok ? 'Folder path copied.' : 'Clipboard unavailable in this window.', ok ? 'ok' : 'bad');
-      });
-    }
-
-    var railSettings = $('btn-rail-settings');
-    if (railSettings) {
-      railSettings.addEventListener('click', function () {
-        setSection('settings');
-      });
-    }
-
-    var suggestions = clear($('coach-suggestions'));
-    if (suggestions) {
-      [
-        'What should I upload next?',
-        'Shorts or long-form for my channel?',
-        'Why is my click-through rate low?',
-        'Give me better titles'
-      ].forEach(function (question) {
-        suggestions.appendChild(
-          el('button', {
-            class: 'chip',
-            type: 'button',
-            text: question,
-            onclick: function () {
-              var input = $('coach-input');
-              if (input) {
-                input.value = question;
-              }
-              askCoach(question);
-            }
-          })
-        );
+      wipe.addEventListener('click', function () {
+        if (root.confirm && !root.confirm('Delete everything VidCraft stored on this device?')) {
+          return;
+        }
+        wipeData();
       });
     }
   }
 
   function boot() {
-    applyTheme((state.settings && state.settings.theme) || 'dark');
     wire();
+    renderCoachChips();
+    renderCoachNote();
+    renderCoachLog();
     renderFilters();
-    renderEngine();
     renderPicker();
-    renderWorkspace();
+    renderSettings();
     renderHome();
     renderIdeas();
     renderOutliers();
+    renderOptimize();
     setSection('home');
-
-    if (state.channel) {
-      setOnboardingVisible(false);
-      renderHome();
-      say('home-status', 'Connected to ' + (state.channel.title || 'your channel') + ' — tap Refresh to re-measure.', 'ok');
-    } else {
-      setOnboardingVisible(true);
-    }
 
     if (!invoke) {
       say('home-status', 'The local bridge is unavailable — open this build inside the VidCraft app.', 'bad');
@@ -2380,8 +2696,23 @@
       if (connectButton) {
         connectButton.disabled = true;
       }
+    } else if (state.channel) {
+      say('home-status', 'Reconnected to ' + (state.channel.title || 'your channel') + ' from local storage.', 'ok');
+      measureRecentUploads();
     }
   }
+
+  root.VidCraftApp = {
+    state: state,
+    setSection: setSection,
+    connect: connect,
+    scanNiche: scanNiche,
+    buildIdeaDeck: buildIdeaDeck,
+    sendCoach: sendCoach,
+    openOptimize: openOptimize,
+    coachContext: coachContext,
+    saveSettings: saveSettings
+  };
 
   if (doc.readyState === 'loading') {
     doc.addEventListener('DOMContentLoaded', boot);

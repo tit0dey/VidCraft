@@ -1,6 +1,6 @@
 {
   "name": "@vidcraft/ui",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "license": "MIT",
   "description": "Shared dark-mode creator UI: pure-SVG sparklines, bars, heatmaps and gauges plus theme tokens.",

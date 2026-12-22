@@ -75,20 +75,25 @@ Four tiers, probed in order, all optional:
 4. **Instant Coach** — the deterministic engine. Always available, always offline, and it only speaks from measurements it can see.
 
 ### 5. Desktop and Android, same engine
-A Tauri v2 + Rust shell ships the identical JavaScript (mirrored by `scripts/vendor.mjs`) as Windows `.msi`/`.exe`, macOS `.dmg`, Linux `.AppImage`/`.deb` and an Android `.apk`. The Rust layer is deliberately tiny: an allowlisted HTTP bridge (so YouTube HTML is not blocked by CORS) and a save-file command. All scoring is the same code the extension runs.
+A Tauri v2 + Rust shell ships the identical JavaScript (mirrored by `scripts/vendor.mjs`) as Windows `.msi`/`.exe`, macOS `.dmg`, Linux `.AppImage`/`.deb` and an Android `.apk`. The Rust layer is five audited commands: an allowlisted HTTP bridge (so YouTube HTML is not blocked by CORS), image bytes, a save-file command, app info, and `vc_ai_chat` — the only path to a model, whether it runs on `127.0.0.1` or at a provider you gave your own free key. All scoring is the same code the extension runs.
 
 ### 6. A mobile-first studio app, no key and no login
 The desktop/Android app is a five-tab studio that works like the paid apps, without the account:
 
 | Tab | What it does | Where the numbers come from |
 | --- | --- | --- |
-| **Home** | Connect any channel by `@handle`, name or URL, then a dashboard: avatar, subscribers, median views, best outlier, top VPH and the last 15 uploads with thumbnails — tap one to optimize it | The public channel page, fetched by Rust and parsed locally |
-| **Outliers** | Type a niche and get live breakout videos with channel size, views, VPH and `views ÷ channel median`, filtered by All / Long-form / Shorts, 2x / 5x / 10x, small channels (<50K) and sorted by Outlier or VPH | Real search results plus one channel page per hit to measure that channel's own median |
-| **Ideas** | 5–10 daily idea cards from your niche and its outliers, with Competition and Potential badges, Save / Dismiss and one-tap Title + Hook + Script | The outlier rows you just measured |
-| **Coach** | Ask a strategy question, or paste a YouTube URL for a viral breakdown: metrics, why it worked, five title rewrites, five-second hooks, a full script, description and tags | Your measurements + the pasted video's public watch page |
-| **Optimize** | Title / description / tags editor with a live 0–100 SEO ring, clickable keyword chips, copy-all-tags, transcript with chapters, YouTube mobile+desktop feed preview (dark/light), text-contrast check and a 100-point thumbnail audit | The 25/20/15/15/15/10 audit, the autocomplete endpoint and canvas pixel sampling |
+| **Home** | Connect any channel by `@handle`, name or URL, then a 2x2 KPI grid (recent views, average VPH, top outlier, average SEO) and recent uploads with real thumbnails — tap one to optimize it | The public channel page plus the newest watch pages, fetched by Rust and parsed locally |
+| **Outliers** | Full-width search, `All / Shorts / Long-Form` filter and feed cards with one crisp multiplier badge (`4.8x`) | Real search results plus one channel page per hit to measure that channel's own median |
+| **Ideas** | One bold idea at a time with an `n of m` counter, a prediction dot, the measured reason behind it, and Dismiss / Save / Open in Coach | Mined from your channel's own titles, tags and descriptions, expanded through live autocomplete, then scored from real search results |
+| **Coach** | Full-height chat that writes strategy, titles, hooks and scripts from your measurements | A real model — on-device server or your own free Gemini/Groq/OpenRouter key — and, with no model, the measured facts only |
+| **Optimize** | Video picker, SVG score ring next to the single highest-impact fix, title counter, description, tag chips with Copy all, collapsible feed preview (mobile/desktop, dark/light), contrast check and the 100-point thumbnail audit | The 25/20/15/15/15/10 audit, the autocomplete endpoint and canvas pixel sampling |
 
-On a phone the navigation is a fixed five-tab bar with safe-area padding and no sideways scrolling at 360px; from 900px the same markup becomes a left rail. Engine diagnostics, the platform (`android · aarch64`) and the data-folder path live in Settings, not in the main flow. Every panel is unit-tested in `apps/app-tauri/test` — including a WCAG AA check of both themes and an assertion that the only DOM injection points are the two audited, escaped ones.
+The chrome is a native matte system: an obsidian canvas (`#09090B`), flat surfaces (`#131316`), 1px hairline borders, one royal-blue call to action (`#2563EB`, white text at 5.17:1) and colour only as small status dots or score-ring strokes. Numbers are tabular, targets are 44px, cards use a 16px radius, and the layout switches at 768px.
+
+On a phone the navigation is a fixed five-tab bar with safe-area padding — the header clears the status bar and the scroll area reserves `74px + env(safe-area-inset-bottom)` — so nothing hides under the system navigation and nothing scrolls sideways. Provider keys, the platform (`android · aarch64`) and the data-folder path live in Settings, not in the main flow. Every screen is unit-tested in `apps/app-tauri/test` — including exact-token checks, WCAG AA contrast, a 390×844 overflow guard, and an assertion that the only DOM injection points are the two audited, escaped ones.
+
+### 7. A real model, or honest numbers
+The app never fakes a coaching reply. With a model configured it streams the provider's output token by token (`vc_ai_delta` events) into the chat bubble; without one it prints the measurements it took and names what it cannot measure. Free keys only, stored on the device, sent only to the provider you chose — VidCraft has no server to send them to.
 
 ---
 
@@ -208,7 +213,7 @@ The dependency graph is one-directional: `core-rust` defines behaviour → `pack
 Node 20+ is the only requirement for the web side; Rust 1.77+ for the core.
 
 ```bash
-npm test                 # 177 unit tests across packages, extension and the app
+npm test                 # 221 unit tests across packages, extension and the app
 npm run check            # vendored copies, goldens, tests, extension + desktop validation
 npm run rust:check       # cargo fmt + clippy -D warnings + tests + golden parity
 npm run vendor           # re-mirror packages/* into both apps (after editing a package)

@@ -117,22 +117,60 @@
     return getEngine(settings).coach(buildContext(context));
   }
 
+  /**
+   * Title candidates from real sources only: the current title, competitor
+   * titles measured on the search page, real autocomplete phrases.
+   */
   function titleIdeas(context, settings) {
     var engine = getEngine(settings);
     var ctx = buildContext(context);
-    return engine.suggestTitles({ keyword: ctx.keyword, currentTitle: ctx.title, limit: 6, scorer: scoring ? scoring.seo : null });
+    return engine.suggestTitles({
+      keyword: ctx.keyword,
+      currentTitle: ctx.title,
+      competitorTitles: (context && context.competitorTitles) || [],
+      suggestions: (context && context.suggestions) || [],
+      limit: 6,
+      scorer: scoring ? scoring.seo : null
+    });
   }
 
+  /** Tag candidates from real autocomplete phrases plus the tags already set. */
   function tagIdeas(context, settings) {
     var engine = getEngine(settings);
     var ctx = buildContext(context);
-    return engine.suggestTags({ keyword: ctx.keyword, existing: ctx.tags, limit: 15 });
+    return engine.suggestTags({
+      keyword: ctx.keyword,
+      existing: ctx.tags,
+      suggestions: (context && context.suggestions) || [],
+      limit: 15
+    });
   }
 
+  /** Chapters from a real caption track; an empty plan when none exists. */
   function outline(context, settings) {
     var engine = getEngine(settings);
-    var ctx = buildContext(context);
-    return engine.outline({ keyword: ctx.keyword, durationSeconds: context && context.durationSeconds });
+    var chapters = (context && context.chapters) || chaptersFromSegments(context && context.segments);
+    return engine.outline({ chapters: chapters });
+  }
+
+  /** Samples up to four caption segments into chapter markers. */
+  function chaptersFromSegments(segments) {
+    var list = Array.isArray(segments) ? segments : [];
+    if (list.length === 0) {
+      return [];
+    }
+    var wanted = Math.min(4, list.length);
+    var step = Math.max(1, Math.floor(list.length / wanted));
+    var out = [];
+    for (var i = 0; i < wanted; i += 1) {
+      var segment = list[i * step];
+      var label = String((segment && segment.text) || '').replace(/\s+/g, ' ').trim();
+      if (!label) {
+        continue;
+      }
+      out.push({ startSeconds: Math.max(0, Math.round(Number(segment.start) || 0)), title: label.slice(0, 60) });
+    }
+    return out;
   }
 
   /** Semantic clustering used by the Keywords tab. */

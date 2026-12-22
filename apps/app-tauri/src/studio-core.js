@@ -1,28 +1,36 @@
 /**
  * VidCraft studio core — every piece of app logic that does not touch the DOM.
  *
- * The Android/desktop shell is a thin renderer: URL normalisation, outlier
- * filtering and ranking, idea-card generation, script building, SEO snapshots,
- * transcript formatting and the feed-preview markup all live here so they can
- * be unit tested with `node --test` without a browser or a WebView.
+ * v1.2.0 removes the template layer completely: there are no canned idea
+ * titles, no fabricated competition numbers and no hardcoded hooks. Ideas are
+ * mined from the channel's own titles and tags,
+ * expanded through the real autocomplete endpoint, then scored from the real
+ * search results and their channel medians:
  *
- * Depends on the vendored packages (yt-parser, ai-engine, charts) and on
- * `scoring.js`, which mirrors the Rust core.
+ *   seed phrases  → autocomplete queries → live results + channel baselines
+ *                 → competition / velocity / outlier counts → idea cards
+ *                 → reason sentences that only contain measured numbers
+ *
+ * Coaching text is produced by a model (local or BYOK) or, when none is
+ * configured, from the measured facts this module exposes. Nothing here
+ * invents a number.
+ *
+ * The module is dependency-free and DOM-free so `node --test` can verify it
+ * without a browser or a WebView.
  */
 (function (root) {
   'use strict';
 
   var yt = root.VidCraftYtParser;
   var scoring = root.VidCraftScoring;
-  var engineApi = root.VidCraftAiEngine;
   var charts = root.VidCraftCharts;
 
-  if (!yt || !scoring || !engineApi || !charts) {
+  if (!yt || !scoring || !charts) {
     return;
   }
 
   var ORIGIN = 'https://www.youtube.com';
-  var VERSION = '1.1.0';
+  var VERSION = '1.2.0';
   var SMALL_CHANNEL_SUBS = 50000;
 
   /* ------------------------------------------------------------------ *
@@ -42,7 +50,7 @@
     return Math.round((Number(value) || 0) * factor) / factor;
   }
 
-  /** 1234 -> "1.2K", 1200000 -> "1.2M" (same thresholds YouTube uses). */
+  /** 1234 -> "1.2K", 1200000 -> "1.2M" (the thresholds YouTube uses). */
   function compactCount(value) {
     var n = Number(value) || 0;
     if (n < 1000) {
@@ -60,11 +68,11 @@
   /** Relative age for cards: "3d ago", "5w ago", "2y ago". */
   function relativeAge(days) {
     if (days === null || days === undefined || days === '') {
-      return 'new';
+      return 'No Data';
     }
     var d = Number(days);
     if (!Number.isFinite(d) || d < 0) {
-      return 'new';
+      return 'No Data';
     }
     if (d < 1) {
       return 'today';
@@ -78,23 +86,33 @@
     if (d < 730) {
       return Math.round(d / 30) + 'mo ago';
     }
-    return roundTo(d / 365, 1) + 'y ago';
+    return Math.round(d / 365) + 'y ago';
   }
 
-  function titleCase(input) {
-    return String(input || '')
-      .toLowerCase()
-      .replace(/(^|\s)([a-z])/g, function (match, space, letter) {
-        return space + letter.toUpperCase();
+  /** 0..1 pressure curve used by the competition score. */
+  function logScale(value, ceiling) {
+    var v = Math.max(0, Number(value) || 0);
+    var top = Math.max(1, Number(ceiling) || 1);
+    if (v <= 0) {
+      return 0;
+    }
+    return clamp(Math.log10(1 + v) / Math.log10(1 + top), 0, 1);
+  }
+
+  function titleCase(text) {
+    return String(text || '')
+      .split(/\s+/)
+      .map(function (word) {
+        return word.length > 0 ? word.charAt(0).toUpperCase() + word.slice(1) : word;
       })
-      .trim();
+      .join(' ');
   }
 
-  function slug(input) {
-    return String(input || '')
+  function slug(text) {
+    return String(text || '')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
+      .replace(/(^-|-$)/g, '')
       .slice(0, 48);
   }
 
@@ -147,14 +165,14 @@
     };
   }
 
-  /** A free-text channel name can also be resolved from the top video result. */
+  /** Free-text channel search (YouTube's own "type: channel" filter). */
   function channelSearchUrl(query) {
     return ORIGIN + '/results?search_query=' + encodeURIComponent(String(query || '').trim()) + '&sp=EgIQAg%253D%253D';
   }
 
   /**
-   * Search URL for the outlier engine. `type` is 'all' | 'long' | 'shorts';
-   * the `sp` filters are YouTube's own (short videos / long videos).
+   * Search URL for the outlier/idea pipeline. `type` is
+   * 'all' | 'long' | 'shorts'; the `sp` filters are YouTube's own.
    */
   function searchUrl(query, type) {
     var base = ORIGIN + '/results?search_query=' + encodeURIComponent(String(query || '').trim());
@@ -187,45 +205,11 @@
     return { videoId: id, url: ORIGIN + '/watch?v=' + id };
   }
 
-  /** A working niche string for the Outliers/Ideas tabs. */
-  function nicheFromChannel(channel) {
-    if (!channel) {
-      return '';
-    }
-    var handle = String(channel.handle || '').replace(/^@/, '').replace(/[-_]+/g, ' ');
-    if (handle && handle.length >= 3) {
-      return handle.trim();
-    }
-    var words = String(channel.title || '')
-      .replace(/[|•·—–]/g, ' ')
-      .split(/\s+/)
-      .filter(function (word) {
-        return word.length > 2 && !/^(the|and|for|with|official|channel|tv|hd)$/i.test(word);
-      });
-    return words.slice(0, 3).join(' ').toLowerCase();
-  }
-
-  /* ------------------------------------------------------------------ *
-   * Outlier engine
-   * ------------------------------------------------------------------ */
-
-  var FILTERS = {
-    types: [
-      { key: 'all', label: 'All' },
-      { key: 'long', label: 'Long-form' },
-      { key: 'shorts', label: 'Shorts' }
-    ],
-    thresholds: [
-      { key: 0, label: 'Any' },
-      { key: 2, label: '2x+' },
-      { key: 5, label: '5x+' },
-      { key: 10, label: '10x+' }
-    ],
-    sorts: [
-      { key: 'outlier', label: 'Outlier' },
-      { key: 'vph', label: 'VPH' }
-    ]
-  };
+  var FILTER_TYPES = [
+    { key: 'all', label: 'All' },
+    { key: 'shorts', label: 'Shorts' },
+    { key: 'long', label: 'Long-Form' }
+  ];
 
   function classify(item) {
     if (!item) {
@@ -246,10 +230,14 @@
     return scoring.metrics.vph(Number(views) || 0, Math.max(1, days * 24));
   }
 
+  /* ------------------------------------------------------------------ *
+   * Outlier rows
+   * ------------------------------------------------------------------ */
+
   /**
-   * Builds one outlier row. `medianViews` is the channel's own baseline; when
-   * it is missing the row still renders but carries a null multiplier instead
-   * of a guessed one.
+   * One scored video. `medianViews` is that channel's own baseline; when it is
+   * missing the row still renders but carries a null multiplier instead of a
+   * guessed one.
    */
   function outlierRow(item, medianViews, options) {
     var opts = options || {};
@@ -291,51 +279,34 @@
   }
 
   /**
-   * Applies the Outliers tab controls: type chip, multiplier threshold, the
-   * small-channel switch and the sort selector. Always stable, never mutating.
+   * The Outliers screen controls: only the three-way type switch and the sort.
+   * Filtering is pure and never mutates the input.
    */
   function applyFilters(rows, options) {
     var opts = options || {};
     var type = opts.type || 'all';
-    var minMultiplier = Number(opts.minMultiplier) || 0;
-    var smallOnly = Boolean(opts.smallOnly);
-    var sort = opts.sort === 'vph' ? 'vph' : 'outlier';
+    var sort = opts.sort === 'views' ? 'views' : 'outlier';
 
     var filtered = (rows || []).filter(function (row) {
-      if (type !== 'all' && row.type !== type) {
-        return false;
-      }
-      if (minMultiplier > 0) {
-        if (row.multiplier === null || row.multiplier < minMultiplier) {
-          return false;
-        }
-      }
-      if (smallOnly) {
-        var subs = Number(row.channelSubs) || 0;
-        if (subs <= 0 || subs >= SMALL_CHANNEL_SUBS) {
-          return false;
-        }
-      }
-      return true;
+      return type === 'all' || row.type === type;
     });
 
     filtered.sort(function (a, b) {
-      if (sort === 'vph') {
-        if (b.vph !== a.vph) {
-          return b.vph - a.vph;
-        }
-        return (b.multiplier || 0) - (a.multiplier || 0);
+      if (sort === 'views') {
+        return b.views - a.views;
       }
-      if ((b.multiplier || 0) !== (a.multiplier || 0)) {
-        return (b.multiplier || 0) - (a.multiplier || 0);
+      var am = a.multiplier === null ? -1 : a.multiplier;
+      var bm = b.multiplier === null ? -1 : b.multiplier;
+      if (bm !== am) {
+        return bm - am;
       }
-      return b.vph - a.vph;
+      return b.views - a.views;
     });
 
     return filtered;
   }
 
-  /** Headline numbers for the Outliers header. */
+  /** Headline numbers for the Outliers screen. */
   function summarize(rows) {
     var list = rows || [];
     var multipliers = list
@@ -345,224 +316,595 @@
       .filter(function (value) {
         return Number.isFinite(value) && value > 0;
       });
-    var small = list.filter(function (row) {
-      var subs = Number(row.channelSubs) || 0;
-      return subs > 0 && subs < SMALL_CHANNEL_SUBS;
-    }).length;
-    var top = list.slice().sort(function (a, b) {
-      return (b.multiplier || 0) - (a.multiplier || 0);
-    })[0];
     return {
       count: list.length,
       outliers: list.filter(function (row) {
         return row.isOutlier;
       }).length,
       medianMultiplier: multipliers.length > 0 ? roundTo(scoring.metrics.median(multipliers), 2) : 0,
-      smallChannels: small,
-      topTopic: top ? top.title : ''
+      smallChannels: list.filter(function (row) {
+        var subs = Number(row.channelSubs) || 0;
+        return subs > 0 && subs < SMALL_CHANNEL_SUBS;
+      }).length
     };
   }
 
   /* ------------------------------------------------------------------ *
-   * Ideas
+   * Seed mining — the channel's own words, never the channel name
    * ------------------------------------------------------------------ */
 
-  var IDEA_ANGLES = [
-    { key: 'proof', label: 'Proof', suffix: 'I Tested It for 7 Days' },
-    { key: 'mistake', label: 'Mistake', suffix: '5 Mistakes Everyone Makes' },
-    { key: 'versus', label: 'Versus', suffix: 'vs. The One Everyone Recommends' },
-    { key: 'beginner', label: 'Beginner', suffix: 'Start Here (Full Beginner Guide)' },
-    { key: 'speed', label: 'Speed', suffix: 'In 10 Minutes or Less' },
-    { key: 'cost', label: 'Cost', suffix: 'What It Really Costs in 2026' },
-    { key: 'secret', label: 'Insider', suffix: 'What Nobody Tells You' },
-    { key: 'update', label: 'Update', suffix: 'The 2026 Reality Check' }
+  var STOPWORDS = [
+    'about',
+    'after',
+    'all',
+    'also',
+    'and',
+    'any',
+    'are',
+    'but',
+    'again',
+    'against',
+    'almost',
+    'also',
+    'always',
+    'another',
+    'around',
+    'because',
+    'been',
+    'before',
+    'being',
+    'best',
+    'better',
+    'between',
+    'both',
+    'build',
+    'built',
+    'could',
+    'does',
+    'doing',
+    'done',
+    'down',
+    'during',
+    'each',
+    'every',
+    'for',
+    'from',
+    'get',
+    'has',
+    'had',
+    'how',
+    'into',
+    'its',
+    'from',
+    'gets',
+    'going',
+    'good',
+    'have',
+    'here',
+    'into',
+    'just',
+    'like',
+    'not',
+    'now',
+    'off',
+    'one',
+    'our',
+    'out',
+    'made',
+    'make',
+    'making',
+    'many',
+    'more',
+    'most',
+    'much',
+    'must',
+    'need',
+    'never',
+    'only',
+    'other',
+    'over',
+    'part',
+    'really',
+    'right',
+    'should',
+    'show',
+    'some',
+    'such',
+    'than',
+    'that',
+    'the',
+    'their',
+    'them',
+    'then',
+    'there',
+    'these',
+    'they',
+    'thing',
+    'things',
+    'this',
+    'those',
+    'through',
+    'time',
+    'today',
+    'under',
+    'until',
+    'very',
+    'want',
+    'watch',
+    'well',
+    'were',
+    'what',
+    'when',
+    'where',
+    'which',
+    'while',
+    'who',
+    'why',
+    'will',
+    'with',
+    'without',
+    'would',
+    'your',
+    'yours',
+    'youre',
+    'video',
+    'videos',
+    'full',
+    'new'
   ];
 
-  function competitionTone(value) {
-    var v = Number(value) || 0;
-    if (v >= 66) {
-      return 'bad';
-    }
-    if (v >= 40) {
-      return 'worth';
-    }
-    return 'good';
-  }
+  var STOPWORD_SET = Object.create(null);
+  STOPWORDS.forEach(function (word) {
+    STOPWORD_SET[word] = true;
+  });
 
-  function potentialTone(value) {
-    var v = Number(value) || 0;
-    if (v >= 66) {
-      return 'goldmine';
-    }
-    if (v >= 40) {
-      return 'worth';
-    }
-    return 'neutral';
+  function tokenize(text) {
+    return String(text || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s#-]/g, ' ')
+      .split(/\s+/)
+      .map(function (word) {
+        return word.replace(/^#+/, '').replace(/^-+|-+$/g, '');
+      })
+      .filter(function (word) {
+        return word.length >= 3 && word.length <= 24 && !STOPWORD_SET[word] && !/^\d+$/.test(word);
+      });
   }
 
   /**
-   * Daily idea cards. Deterministic from the inputs the app already measured:
-   * the channel niche plus the outlier rows the user just discovered. Nothing
-   * here invents search volume — the badges are explicitly relative scores.
+   * Mines seed phrases from real uploads: title words, 2-word phrases that
+   * repeat across titles, and the channel's own tags/description terms.
+   * Weighting: tag 3, repeated bigram 2.4, title word 1. Only phrases that
+   * actually appear in the channel's data are returned.
    */
-  function ideaCards(input) {
-    var data = input || {};
-    var channel = data.channel || {};
-    var niche = String(data.niche || nicheFromChannel(channel) || '').trim();
-    var outliers = Array.isArray(data.outliers) ? data.outliers : [];
-    var limit = clamp(Number(data.limit) || 8, 5, 10);
+  function seedPhrases(videos, options) {
+    var opts = options || {};
+    var limit = clamp(Number(opts.limit) || 6, 1, 12);
+    var list = Array.isArray(videos) ? videos : [];
+    var weights = Object.create(null);
+    var counts = Object.create(null);
 
-    var topics = [];
-    function pushTopic(topic, source, multiplier) {
-      var clean = String(topic || '').replace(/\s+/g, ' ').trim();
-      if (clean.length < 3) {
+    function add(phrase, weight) {
+      var clean = String(phrase || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      if (clean.length < 4 || clean.length > 48) {
         return;
       }
-      if (
-        topics.some(function (seen) {
-          return seen.topic.toLowerCase() === clean.toLowerCase();
-        })
-      ) {
-        return;
+      weights[clean] = (weights[clean] || 0) + weight;
+      counts[clean] = (counts[clean] || 0) + 1;
+    }
+
+    list.forEach(function (video) {
+      var words = tokenize(video && video.title);
+      words.forEach(function (word) {
+        if (word.length >= 4) {
+          add(word, 1);
+        }
+      });
+      for (var i = 0; i + 1 < words.length; i += 1) {
+        add(words[i] + ' ' + words[i + 1], 1.2);
       }
-      topics.push({ topic: clean, source: source, multiplier: Number(multiplier) || 0 });
-    }
-
-    outliers
-      .slice()
-      .sort(function (a, b) {
-        return (b.multiplier || 0) - (a.multiplier || 0);
-      })
-      .forEach(function (row) {
-        pushTopic(row.keyword || row.title, 'outlier', row.multiplier);
+      (Array.isArray(video && video.tags) ? video.tags : []).forEach(function (tag) {
+        var tagWords = tokenize(tag);
+        if (tagWords.length > 0) {
+          add(tagWords.join(' '), 3);
+        }
       });
-
-    if (niche) {
-      pushTopic(niche, 'channel', 0);
-    }
-
-    if (topics.length === 0) {
-      return [];
-    }
-
-    var cards = [];
-    var index = 0;
-    while (cards.length < limit && index < limit * IDEA_ANGLES.length) {
-      var angle = IDEA_ANGLES[index % IDEA_ANGLES.length];
-      var topic = topics[Math.floor(index / IDEA_ANGLES.length) % topics.length];
-      index += 1;
-      var keyword = topic.topic.length > 60 ? topic.topic.slice(0, 60) : topic.topic;
-      var hook = 'Open with the single biggest claim: ' + keyword + ' — then prove it in the first 15 seconds.';
-      var multiplier = topic.multiplier;
-      var competition = multiplier > 0 ? clamp(Math.round(100 - multiplier * 12), 5, 95) : 55;
-      var potential = multiplier > 0 ? clamp(Math.round(multiplier * 14), 10, 98) : 35;
-      cards.push({
-        id: angle.key + '-' + slug(keyword),
-        title: titleCase(keyword) + ': ' + angle.suffix,
-        keyword: keyword,
-        angle: angle.label,
-        hook: hook,
-        competition: competition,
-        competitionTone: competitionTone(competition),
-        potential: potential,
-        potentialTone: potentialTone(potential),
-        source: topic.source,
-        why:
-          topic.source === 'outlier'
-            ? 'This topic produced a ' + multiplier + 'x outlier in your niche. Ride the same promise.'
-            : 'Your channel already ranks for this niche; a direct answer video closes the loop.'
-      });
-    }
-    return cards;
-  }
-
-  /** 5-second opening hooks, all derived from the video's own numbers. */
-  function hooksFor(input) {
-    var data = input || {};
-    var keyword = String(data.keyword || titleCase(data.title || 'this') || 'this').trim();
-    var multiplier = Number(data.multiplier) || 0;
-    var views = compactCount(data.views || 0);
-    var hooks = [
-      'Stop scrolling: ' + keyword + ' is easier than the videos on this page make it look.',
-      'I rebuilt ' + keyword + ' from scratch — here is the 60-second version.',
-      multiplier >= 2
-        ? 'This angle did ' + multiplier + 'x the channel average. Here is why it works.'
-        : 'Here is the part about ' + keyword + ' that nobody puts in the first minute.',
-      'Three things break ' + keyword + '. Fix them in the next two minutes.',
-      'If you only watch one video about ' + keyword + ', make it this one: ' + views + ' people already proved it.'
-    ];
-    return hooks;
-  }
-
-  /** Title + hook + script + description + tags for one tap generation. */
-  function scriptFor(input) {
-    var data = input || {};
-    var keyword = String(data.keyword || titleCase(data.title || 'your topic') || 'your topic').trim();
-    var duration = Number(data.durationSeconds) || 480;
-    var engine = data.engine;
-    var titles =
-      engine && typeof engine.suggestTitles === 'function'
-        ? engine.suggestTitles({ keyword: keyword, currentTitle: data.title || '', limit: 5, scorer: scoring.seo })
-        : [];
-    var tags =
-      engine && typeof engine.suggestTags === 'function'
-        ? engine.suggestTags({ keyword: keyword, existing: data.tags || [], limit: 15 })
-        : [keyword.toLowerCase()];
-    var outline =
-      engine && typeof engine.outline === 'function'
-        ? engine.outline({ keyword: keyword, durationSeconds: duration })
-        : { text: 'Intro\nBody\nNext steps', chapters: [] };
-
-    var chapters = Array.isArray(outline.chapters) ? outline.chapters : [];
-
-    var descriptionParts = [];
-    descriptionParts.push(
-      keyword + ' — the full walkthrough, no fluff. In this video I break down exactly what works, what wastes your time, and the version I would ship today.'
-    );
-    descriptionParts.push('');
-    if (chapters.length > 0) {
-      descriptionParts.push('Chapters');
-      chapters.forEach(function (chapter) {
-        var stamp = engineApi.formatTimestamp(chapter.startSeconds || 0);
-        descriptionParts.push(stamp + ' ' + (chapter.title || ''));
-      });
-      descriptionParts.push('');
-    }
-    descriptionParts.push('Tools and links: https://github.com/tit0dey/VidCraft');
-    descriptionParts.push('');
-    descriptionParts.push('If this helped, subscribe — new ' + keyword + ' breakdowns every week. Comment with the part you want expanded next.');
-    var description = descriptionParts.join('\n').replace(/\n{3,}/g, '\n\n');
-
-    var hook = hooksFor({ keyword: keyword, multiplier: data.multiplier || 0, views: data.views || 0 })[0];
-    var scriptLines = [];
-    scriptLines.push('HOOK (0-5s): ' + hook);
-    scriptLines.push('');
-    scriptLines.push('SETUP (5-25s): Show the result first, then the promise: "by the end you will have ' + keyword + ' working."');
-    scriptLines.push('');
-    (chapters.length > 0 ? chapters : [{ title: 'Walkthrough', startSeconds: 25 }]).forEach(function (chapter, index) {
-      scriptLines.push(
-        'BEAT ' + (index + 1) + ' (' + engineApi.formatTimestamp(chapter.startSeconds || index * 60) + '): ' + (chapter.title || 'Walkthrough') + ' — screen record, narrate the why, cut every pause.'
-      );
     });
-    scriptLines.push('');
-    scriptLines.push('CTA (last 10s): Ask one specific question in the comments and point at the next video.');
 
-    return {
-      keyword: keyword,
-      title: titles.length > 0 ? titles[0].title : titleCase(keyword) + ': The Full Walkthrough',
-      titles: titles,
-      hooks: hooksFor({ keyword: keyword, multiplier: data.multiplier || 0, views: data.views || 0 }),
-      hook: hook,
-      script: scriptLines.join('\n'),
-      outline: outline,
-      description: description,
-      tags: tags,
-      chapters: chapters
-    };
+    var ranked = Object.keys(weights)
+      .map(function (phrase) {
+        var words = phrase.split(' ');
+        // A phrase repeated across uploads is the channel's real territory.
+        var repeatBonus = counts[phrase] > 1 ? 1.2 : 0;
+        return {
+          phrase: phrase,
+          weight: roundTo(weights[phrase] * (1 + repeatBonus), 2),
+          hits: counts[phrase],
+          words: words.length
+        };
+      })
+      .filter(function (entry) {
+        return entry.hits >= 1 && (entry.words === 1 ? entry.hits >= 2 : true);
+      })
+      .sort(function (a, b) {
+        if (b.weight !== a.weight) {
+          return b.weight - a.weight;
+        }
+        return a.phrase < b.phrase ? -1 : 1;
+      });
+
+    // Keep phrases unique by containment so "minecraft build" does not sit next
+    // to "minecraft" forever.
+    var chosen = [];
+    ranked.forEach(function (entry) {
+      if (chosen.length >= limit) {
+        return;
+      }
+      var covered = chosen.some(function (seen) {
+        return seen.phrase.indexOf(entry.phrase) !== -1 || entry.phrase.indexOf(seen.phrase) !== -1;
+      });
+      if (!covered) {
+        chosen.push(entry);
+      }
+    });
+
+    return chosen;
   }
 
   /* ------------------------------------------------------------------ *
-   * SEO workspace helpers
+   * Real search analysis → competition, velocity, prediction
+   * ------------------------------------------------------------------ */
+
+  /**
+   * Scores one live result set. Every input is measured: view counts, ages,
+   * subscriber counts and per-channel medians. Outputs:
+   *
+   *   competition 0-100 (higher = harder): half from how few results come from
+   *               small channels, half from how much reach the median result
+   *               already has;
+   *   velocity    median views per hour across the results;
+   *   prediction  High / Medium / Low from velocity vs competition.
+   */
+  function analyzeResults(items, medians, options) {
+    var opts = options || {};
+    var query = String(opts.query || '').trim();
+    var list = (Array.isArray(items) ? items : []).filter(function (item) {
+      return item && item.videoId;
+    });
+    var map = medians || {};
+
+    var views = [];
+    var vphs = [];
+    var subs = [];
+    var multipliers = [];
+    var ages = [];
+
+    list.forEach(function (item) {
+      var view = Number(item.views) || 0;
+      if (view > 0) {
+        views.push(view);
+      }
+      var vph = vphOf(view, item.daysSincePublish);
+      if (vph > 0) {
+        vphs.push(vph);
+      }
+      if (Number.isFinite(Number(item.daysSincePublish))) {
+        ages.push(Number(item.daysSincePublish));
+      }
+      var channelId = item.channel && item.channel.id;
+      var channelSubs = Number(item.channel && item.channel.subscribers) || 0;
+      if (channelSubs > 0) {
+        subs.push(channelSubs);
+      }
+      var median = channelId ? Number(map[channelId]) || 0 : 0;
+      if (median > 0 && view > 0) {
+        multipliers.push(view / median);
+      }
+    });
+
+    var medianViews = views.length > 0 ? scoring.metrics.median(views) : 0;
+    var medianVph = vphs.length > 0 ? scoring.metrics.median(vphs) : 0;
+    var smallCount = subs.filter(function (value) {
+      return value < SMALL_CHANNEL_SUBS;
+    }).length;
+    var smallShare = subs.length > 0 ? smallCount / subs.length : 0;
+    var dominance = medianViews > 0 ? medianViews / (medianViews + SMALL_CHANNEL_SUBS) : 0;
+    var competition =
+      views.length === 0 && subs.length === 0
+        ? null
+        : clamp(Math.round(100 * (0.55 * (1 - smallShare) + 0.45 * dominance)), 5, 95);
+    var outliers = multipliers.filter(function (value) {
+      return value >= 2;
+    }).length;
+
+    return {
+      query: query,
+      count: list.length,
+      measuredViews: views.length,
+      medianViews: medianViews,
+      medianVph: roundTo(medianVph, 1),
+      medianAgeDays: ages.length > 0 ? roundTo(scoring.metrics.median(ages), 1) : null,
+      medianSubs: subs.length > 0 ? scoring.metrics.median(subs) : 0,
+      smallChannels: smallCount,
+      measuredChannels: subs.length,
+      smallShare: roundTo(smallShare, 2),
+      outliers: outliers,
+      measuredBaselines: multipliers.length,
+      topMultiplier: multipliers.length > 0 ? roundTo(Math.max.apply(null, multipliers), 2) : null,
+      competition: competition,
+      velocity: Math.round(medianVph),
+      prediction: predictionOf({ competition: competition, velocity: medianVph, outliers: outliers })
+    };
+  }
+
+  /** High / Medium / Low from the measured pressure and speed. */
+  function predictionOf(analysis) {
+    var raw = analysis && analysis.competition;
+    if (raw === null || raw === undefined || !Number.isFinite(Number(raw))) {
+      return 'No Data';
+    }
+    var competition = Number(raw);
+    var velocity = Number(analysis.velocity) || 0;
+    var outliers = Number(analysis.outliers) || 0;
+    if (competition <= 40 && (velocity >= 250 || outliers >= 2)) {
+      return 'High';
+    }
+    if (competition <= 65 && (velocity >= 80 || outliers >= 1)) {
+      return 'Medium';
+    }
+    return 'Low';
+  }
+
+  /** The measured one-liner behind an idea card. Numbers only. */
+  function reasonFor(analysis) {
+    var parts = [];
+    if (analysis.medianViews > 0) {
+      parts.push(
+        'Median ' +
+          compactCount(analysis.medianViews) +
+          ' views across ' +
+          analysis.measuredViews +
+          ' of ' +
+          analysis.count +
+          ' results'
+      );
+    }
+    if (analysis.measuredChannels > 0) {
+      parts.push(
+        analysis.smallChannels +
+          ' of ' +
+          analysis.measuredChannels +
+          ' channels are under ' +
+          compactCount(SMALL_CHANNEL_SUBS) +
+          ' subs'
+      );
+    }
+    if (analysis.outliers > 0 && analysis.topMultiplier !== null) {
+      parts.push('the biggest hit runs ' + analysis.topMultiplier + 'x its channel median');
+    }
+    if (analysis.medianVph > 0) {
+      parts.push('median ' + compactCount(analysis.velocity) + ' views/hour');
+    }
+    if (parts.length === 0) {
+      return 'No measurements for this query yet.';
+    }
+    return parts.join('; ') + '.';
+  }
+
+  /**
+   * Turns analyses into the idea deck. The topic is the real query string the
+   * autocomplete endpoint returned, so nothing is synthesised.
+   */
+  function buildIdeas(analyses, options) {
+    var opts = options || {};
+    var limit = clamp(Number(opts.limit) || 10, 1, 10);
+    var seen = Object.create(null);
+    var cards = [];
+
+    (Array.isArray(analyses) ? analyses : []).forEach(function (analysis) {
+      var query = String(analysis && analysis.query ? analysis.query : '').replace(/\s+/g, ' ').trim();
+      var key = query.toLowerCase();
+      if (query.length < 4 || seen[key]) {
+        return;
+      }
+      seen[key] = true;
+      cards.push({
+        id: 'idea-' + slug(query),
+        topic: query,
+        title: query.charAt(0).toUpperCase() + query.slice(1),
+        competition: analysis.competition,
+        velocity: analysis.velocity,
+        prediction: analysis.prediction,
+        outliers: analysis.outliers,
+        medianViews: analysis.medianViews,
+        resultCount: analysis.count,
+        smallChannels: analysis.smallChannels,
+        measuredChannels: analysis.measuredChannels,
+        topMultiplier: analysis.topMultiplier,
+        reason: reasonFor(analysis),
+        searchUrl: searchUrl(query, 'all')
+      });
+    });
+
+    var rank = { High: 0, Medium: 1, Low: 2, 'No Data': 3 };
+    cards.sort(function (a, b) {
+      var pa = rank[a.prediction] === undefined ? 3 : rank[a.prediction];
+      var pb = rank[b.prediction] === undefined ? 3 : rank[b.prediction];
+      if (pa !== pb) {
+        return pa - pb;
+      }
+      var ca = a.competition === null ? 101 : a.competition;
+      var cb = b.competition === null ? 101 : b.competition;
+      if (ca !== cb) {
+        return ca - cb;
+      }
+      return b.velocity - a.velocity;
+    });
+
+    return cards.slice(0, limit);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Coaching context (data only — the model writes the prose)
+   * ------------------------------------------------------------------ */
+
+  /**
+   * A compact, factual context block. It is passed to the model as data, so
+   * the model can reason about the channel instead of guessing. Fields with no
+   * measurement are omitted rather than filled with zeros.
+   */
+  function coachContextBlock(context) {
+    var data = context || {};
+    var channel = data.channel || {};
+    var block = {};
+
+    if (channel.title) {
+      block.channel = {
+        title: channel.title,
+        handle: channel.handle || undefined,
+        subscribers: Number(channel.subscribers) || undefined,
+        medianViews: Number(data.channelMedianViews) || undefined,
+        uploadsMeasured: Number(channel.sample) || undefined
+      };
+    }
+    if (Array.isArray(data.recentTitles) && data.recentTitles.length > 0) {
+      block.recentUploads = data.recentTitles.slice(0, 10);
+    }
+    if (Array.isArray(data.recentTags) && data.recentTags.length > 0) {
+      block.recentTags = data.recentTags.slice(0, 20);
+    }
+    if (data.video) {
+      block.video = data.video;
+    }
+    if (data.audit) {
+      block.seoAudit = data.audit;
+    }
+    if (data.thumbnail) {
+      block.thumbnailAudit = data.thumbnail;
+    }
+    if (data.outliers && data.outliers.length > 0) {
+      block.outlierResults = data.outliers.slice(0, 5);
+    }
+    if (data.ideas && data.ideas.length > 0) {
+      block.ideaCandidates = data.ideas.slice(0, 5);
+    }
+    if (data.transcriptExcerpt) {
+      block.transcriptExcerpt = String(data.transcriptExcerpt).slice(0, 1800);
+    }
+    return JSON.stringify(block, null, 2);
+  }
+
+  /** Instruction for the model. Rules, not prose. */
+  function coachSystemPrompt() {
+    return [
+      'You are VidCraft Coach, a YouTube growth strategist embedded in an offline-first studio app.',
+      'You receive a JSON block of measurements taken from public YouTube pages: channel medians, real view counts, views per hour, SEO audit parts, thumbnail audit parts, live search results and candidate idea queries.',
+      'Rules:',
+      '1. Only cite numbers that appear in the JSON. If a field is missing, say it is not measured instead of estimating it.',
+      '2. Never invent search volume, click-through rate, revenue or watch time; they are not public.',
+      '3. Be concrete and short: lead with the recommendation, then the evidence from the JSON.',
+      '4. Titles, hooks and scripts must be original prose based on the measured topic, never a list of generic phrases.',
+      '5. Use markdown: short paragraphs, "-" bullets, and numbered lists for steps.',
+      '6. If the user asks for a video breakdown, use the measured metrics, the SEO parts and the transcript excerpt when present.'
+    ].join('\n');
+  }
+
+  /**
+   * Builds the chat payload: system instruction, the measurement block, prior
+   * turns and the new question. `history` is `[{role, content}]` from the UI.
+   */
+  function coachMessages(input) {
+    var data = input || {};
+    var messages = [{ role: 'system', content: coachSystemPrompt() }];
+    var block = coachContextBlock(data.context);
+    if (block !== '{}') {
+      messages.push({
+        role: 'user',
+        content: 'Measurements available for this session (JSON):\n```json\n' + block + '\n```'
+      });
+      messages.push({ role: 'assistant', content: 'Measurements loaded. Ask away.' });
+    }
+    (Array.isArray(data.history) ? data.history : []).forEach(function (turn) {
+      var role = turn && turn.role === 'assistant' ? 'assistant' : 'user';
+      var content = String((turn && turn.content) || '').slice(0, 4000);
+      if (content) {
+        messages.push({ role: role, content: content });
+      }
+    });
+    var question = String(data.question || '').trim();
+    if (question) {
+      messages.push({ role: 'user', content: question.slice(0, 4000) });
+    }
+    return messages;
+  }
+
+  /**
+   * The offline answer: measured facts only, no generated prose. Used when no
+   * model is configured so the app never fabricates advice.
+   */
+  function offlineFacts(context) {
+    var data = context || {};
+    var facts = [];
+    var channel = data.channel || {};
+    if (Number(data.channelMedianViews) > 0) {
+      facts.push(
+        'Channel median: ' +
+          compactCount(data.channelMedianViews) +
+          ' views across ' +
+          (Number(channel.sample) || 0) +
+          ' measured uploads.'
+      );
+    }
+    if (data.video && Number(data.video.views) > 0) {
+      var line =
+        'This video: ' +
+        compactCount(data.video.views) +
+        ' views · ' +
+        compactCount(Number(data.video.vph) || 0) +
+        ' views/hour';
+      if (Number(data.video.multiplier) > 0) {
+        line += ' · ' + data.video.multiplier + 'x the channel median';
+      }
+      facts.push(line + '.');
+    }
+    if (data.audit && Array.isArray(data.audit.tips)) {
+      data.audit.tips.slice(0, 3).forEach(function (tip) {
+        facts.push('SEO ' + tip.id + ': ' + Math.round(tip.pointsAvailable) + ' points available — ' + tip.message);
+      });
+    }
+    if (data.thumbnail && Array.isArray(data.thumbnail.tips)) {
+      data.thumbnail.tips.slice(0, 2).forEach(function (tip) {
+        facts.push('Thumbnail ' + tip.id + ': ' + Math.round(tip.pointsAvailable) + ' points available — ' + tip.message);
+      });
+    }
+    if (Array.isArray(data.outliers) && data.outliers.length > 0) {
+      var top = data.outliers[0];
+      facts.push(
+        'Top measured outlier: “' +
+          String(top.title || '').slice(0, 80) +
+          '” at ' +
+          (top.multiplier === null ? 'no baseline' : top.multiplier + 'x') +
+          ' with ' +
+          compactCount(Number(top.vph) || 0) +
+          ' views/hour.'
+      );
+    }
+    if (Array.isArray(data.ideas) && data.ideas.length > 0) {
+      facts.push(
+        'Best measured idea: “' +
+          data.ideas[0].topic +
+          '” (competition ' +
+          data.ideas[0].competition +
+          '/100, prediction ' +
+          data.ideas[0].prediction +
+          ').'
+      );
+    }
+    return facts;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * SEO workspace
    * ------------------------------------------------------------------ */
 
   function parseTagInput(input) {
@@ -591,7 +933,24 @@
     return (tags || []).join(', ');
   }
 
-  /** Live SEO snapshot for the Optimize workspace. */
+  /**
+   * Score-ring colours from the matte palette only. The shared chart helper
+   * ships a brighter neon set for the browser extension; the app's ring uses
+   * the tokens the design system defines.
+   */
+  var GRADE_COLORS = {
+    S: '#22C55E',
+    A: '#22C55E',
+    B: '#F59E0B',
+    C: '#F59E0B',
+    D: '#EF4444'
+  };
+
+  function gradeColor(grade) {
+    return GRADE_COLORS[grade] || GRADE_COLORS.D;
+  }
+
+  /** Live SEO snapshot for the Optimize screen. */
   function seoSnapshot(input) {
     var data = input || {};
     var audit = scoring.seo.audit({
@@ -609,37 +968,37 @@
     return {
       total: audit.total,
       grade: audit.grade,
-      color: charts.gradeColor(audit.grade),
+      color: gradeColor(audit.grade),
       parts: audit.parts,
-      tips: audit.tips
+      tips: audit.tips,
+      topFix: audit.tips.length > 0 ? audit.tips[0] : null
     };
   }
 
-  /** Keyword chips for the Optimize tab: autocomplete hits plus tag variants. */
+  /**
+   * Keyword chips for the Optimize screen. Only real strings: whatever the
+   * autocomplete endpoint returned, minus the tags already on the video.
+   */
   function keywordSuggestions(options) {
     var data = options || {};
-    var seeds = (data.suggestions || []).map(function (value) {
-      return String(value || '').trim().toLowerCase();
-    });
-    var base = String(data.keyword || '').trim().toLowerCase();
     var existing = parseTagInput(data.existing || []);
+    var base = String(data.keyword || '').trim().toLowerCase();
     var seen = Object.create(null);
     var out = [];
-    function push(value) {
-      var clean = String(value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    (Array.isArray(data.suggestions) ? data.suggestions : []).forEach(function (value) {
+      var clean = String(value || '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
       if (clean.length < 3 || clean.length > 60 || seen[clean] || existing.indexOf(clean) !== -1) {
+        return;
+      }
+      if (clean === base) {
         return;
       }
       seen[clean] = true;
       out.push(clean);
-    }
-    seeds.forEach(push);
-    if (base) {
-      push(base);
-      push(base + ' tutorial');
-      push(base + ' for beginners');
-      push('best ' + base);
-    }
+    });
     return out.slice(0, Number(data.limit) || 12);
   }
 
@@ -674,13 +1033,25 @@
       }
       var stamp = Math.floor(start / 5) * 5;
       if (stamp !== lastStamp) {
-        lines.push('[' + engineApi.formatTimestamp(stamp) + '] ' + text);
+        lines.push('[' + formatTimestamp(stamp) + '] ' + text);
         lastStamp = stamp;
       } else {
         lines[lines.length - 1] += ' ' + text;
       }
     });
     return lines.join('\n');
+  }
+
+  function formatTimestamp(seconds) {
+    var total = Math.max(0, Math.round(Number(seconds) || 0));
+    var h = Math.floor(total / 3600);
+    var m = Math.floor((total % 3600) / 60);
+    var s = total % 60;
+    var ss = s < 10 ? '0' + s : String(s);
+    if (h > 0) {
+      return h + ':' + (m < 10 ? '0' + m : String(m)) + ':' + ss;
+    }
+    return m + ':' + ss;
   }
 
   function transcriptPreview(text, maxChars) {
@@ -692,7 +1063,7 @@
     return clean.slice(0, limit).replace(/\s+\S*$/, '') + '…';
   }
 
-  /** Chapter list derived from transcript gaps, used when no outline exists. */
+  /** Distinct, ascending chapters sampled from the caption track. */
   function chaptersFromTranscript(segments, count) {
     var list = (Array.isArray(segments) ? segments : []).filter(function (segment) {
       return segment && String(segment.text || '').trim() !== '';
@@ -714,7 +1085,7 @@
       }
       chapters.push({
         startSeconds: startSeconds,
-        title: String(segment.text || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Chapter ' + (i + 1)
+        title: String(segment.text || '').replace(/\s+/g, ' ').trim().slice(0, 60)
       });
     }
     chapters.sort(function (a, b) {
@@ -727,11 +1098,6 @@
    * Feed preview
    * ------------------------------------------------------------------ */
 
-  /**
-   * Realistic YouTube card markup for the thumbnail studio. Every interpolated
-   * value is escaped; `mode` switches the compact mobile list card for the
-   * wide desktop grid card.
-   */
   function feedCardHtml(options) {
     var data = options || {};
     var mode = data.mode === 'mobile' ? 'mobile' : 'desktop';
@@ -800,37 +1166,44 @@
   root.VidCraftStudio = {
     VERSION: VERSION,
     SMALL_CHANNEL_SUBS: SMALL_CHANNEL_SUBS,
-    FILTERS: FILTERS,
-    IDEA_ANGLES: IDEA_ANGLES,
+    FILTER_TYPES: FILTER_TYPES,
+    STOPWORDS: STOPWORDS,
     clamp: clamp,
     roundTo: roundTo,
     compactCount: compactCount,
     relativeAge: relativeAge,
+    logScale: logScale,
     titleCase: titleCase,
     normalizeChannelQuery: normalizeChannelQuery,
     channelSearchUrl: channelSearchUrl,
     searchUrl: searchUrl,
     suggestUrl: suggestUrl,
     videoInput: videoInput,
-    nicheFromChannel: nicheFromChannel,
     classify: classify,
     vphOf: vphOf,
     outlierRow: outlierRow,
     buildOutlierRows: buildOutlierRows,
     applyFilters: applyFilters,
     summarize: summarize,
-    competitionTone: competitionTone,
-    potentialTone: potentialTone,
-    ideaCards: ideaCards,
-    hooksFor: hooksFor,
-    scriptFor: scriptFor,
+    tokenize: tokenize,
+    seedPhrases: seedPhrases,
+    analyzeResults: analyzeResults,
+    predictionOf: predictionOf,
+    reasonFor: reasonFor,
+    buildIdeas: buildIdeas,
+    coachContextBlock: coachContextBlock,
+    coachSystemPrompt: coachSystemPrompt,
+    coachMessages: coachMessages,
+    offlineFacts: offlineFacts,
     parseTagInput: parseTagInput,
     tagsToText: tagsToText,
     seoSnapshot: seoSnapshot,
     keywordSuggestions: keywordSuggestions,
     transcriptText: transcriptText,
+    formatTimestamp: formatTimestamp,
     transcriptPreview: transcriptPreview,
     chaptersFromTranscript: chaptersFromTranscript,
+    gradeColor: gradeColor,
     feedCardHtml: feedCardHtml,
     contrastRatio: contrastRatio
   };

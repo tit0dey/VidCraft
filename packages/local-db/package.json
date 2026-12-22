@@ -1,6 +1,6 @@
 {
   "name": "@vidcraft/local-db",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "license": "MIT",
   "description": "Local-first storage for VidCraft: IndexedDB / SQLite adapters with RFC-4180 CSV and JSON export.",

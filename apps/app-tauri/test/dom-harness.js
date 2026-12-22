@@ -4,9 +4,9 @@
  * There is no browser in the test environment, but the app only touches a
  * small surface of the DOM (getElementById, createElement, appendChild,
  * addEventListener, classList, textContent, innerHTML). This file implements
- * exactly that surface, stubs the four Rust commands with canned YouTube
- * pages, and lets `app-flow.test.js` drive the real controller through every
- * tab. It is not a general DOM implementation on purpose.
+ * exactly that surface, stubs the five Rust commands (including a streamed model
+ * call over `vc_ai_delta`) with canned YouTube pages, and lets `app-flow.test.js` drive the real
+ * controller through every tab. It is not a general DOM implementation.
  */
 'use strict';
 
@@ -73,6 +73,10 @@ class Node {
   }
   get classList() {
     return new ClassList(this);
+  }
+  /** `<select>` children, as the real DOM exposes them. */
+  get options() {
+    return this.children;
   }
   get textContent() {
     return this._text + this.children.map((child) => child.textContent || '').join('');
@@ -141,11 +145,23 @@ class Node {
       handler(event || { preventDefault() {}, target: this })
     );
   }
-  querySelector() {
-    return null;
+  querySelector(selector) {
+    return this.querySelectorAll(selector)[0] || null;
   }
-  querySelectorAll() {
-    return [];
+  querySelectorAll(selector) {
+    // Only the class selectors `app.js` (and the tests) actually use.
+    const name = String(selector || '').replace(/^\./, '');
+    const out = [];
+    const walk = (node) => {
+      for (const child of node.children) {
+        if (String(child.className || '').split(/\s+/).includes(name)) {
+          out.push(child);
+        }
+        walk(child);
+      }
+    };
+    walk(this);
+    return out;
   }
   closest() {
     return null;
@@ -304,19 +320,22 @@ const JSON3 = JSON.stringify({
   ]
 });
 
-const SUGGEST_PAYLOAD = JSON.stringify(['rust gui', 'rust gui egui', 'rust gui tauri']);
+const SUGGEST_PAYLOAD = JSON.stringify([
+  'rust gui',
+  ['rust gui egui', 'rust gui tauri', 'rust gui 2026', 'rust gui egui tutorial']
+]);
 
 /* -------------------------------------------------------------- launch */
 
 function launch() {
   const ids = new Map();
   const html = fs.readFileSync(path.join(SRC, 'index.html'), 'utf8');
-  const navItems = [];
-  for (const match of html.matchAll(/<button class="nav-item[^"]*"[^>]*data-section="([a-z]+)"/g)) {
+  const tabs = [];
+  for (const match of html.matchAll(/<button class="tab[^"]*"[^>]*data-screen="([a-z]+)"/g)) {
     const node = new Node('button');
-    node.className = 'nav-item';
-    node.setAttribute('data-section', match[1]);
-    navItems.push(node);
+    node.className = 'tab';
+    node.setAttribute('data-screen', match[1]);
+    tabs.push(node);
   }
 
   function byId(id) {
@@ -329,42 +348,69 @@ function launch() {
   }
 
   for (const id of [
-    'channel-hits',
-    'home-dashboard',
-    'outlier-filters',
-    'outlier-summary',
-    'outlier-list',
-    'ideas-list',
-    'idea-plan',
-    'coach-log',
-    'coach-suggestions',
-    'keyword-chips',
-    'opt-parts',
-    'opt-tips',
-    'thumb-audit',
-    'transcript-box',
-    'feed-preview',
-    'opt-ring',
-    'optimize-picker',
     'channel-input',
+    'channel-hits',
+    'home-status',
+    'home-dashboard',
+    'home-kpis',
+    'home-uploads',
     'niche-input',
+    'outlier-filters',
+    'outliers-summary',
+    'outlier-list',
+    'outlier-status',
+    'ideas-deck',
+    'idea-card',
+    'idea-counter',
+    'ideas-source',
+    'ideas-empty',
+    'ideas-status',
+    'coach-log',
+    'coach-chips',
     'coach-input',
-    'coach-url',
+    'coach-status',
+    'coach-provider-note',
+    'optimize-picker',
     'optimize-url',
+    'optimize-status',
+    'optimize-panel',
+    'opt-ring',
+    'opt-score-label',
+    'opt-top-fix',
+    'opt-parts',
     'opt-title',
+    'opt-title-count',
     'opt-description',
     'opt-tags',
+    'opt-tag-count',
+    'keyword-chips',
     'thumb-text',
     'thumb-color',
+    'thumb-contrast',
+    'thumb-audit',
+    'transcript-box',
+    'transcript-chapters',
+    'feed-preview',
+    'feed-mode',
+    'feed-theme',
+    'ai-provider',
+    'ai-key',
+    'ai-model',
+    'ai-endpoint',
+    'ai-status',
     'setting-language',
-    'setting-endpoint',
-    'home-onboarding',
-    'optimize-workspace',
+    'app-info',
+    'export-status',
     'connect-form',
     'scan-form',
     'coach-form',
-    'breakdown-form',
-    'optimize-form'
+    'optimize-form',
+    'section-home',
+    'section-outliers',
+    'section-ideas',
+    'section-coach',
+    'section-optimize',
+    'section-settings'
   ]) {
     byId(id);
   }
@@ -376,12 +422,13 @@ function launch() {
     listeners: Object.create(null),
     getElementById: byId,
     createElement: (tag) => new Node(tag),
+    createElementNS: (ns, tag) => new Node(tag),
     createTextNode: (text) => {
       const node = new Node('#text');
       node._text = String(text);
       return node;
     },
-    querySelectorAll: (selector) => (selector === '.nav-item' ? navItems : []),
+    querySelectorAll: (selector) => (selector === '.tab' ? tabs : []),
     querySelector: () => null,
     addEventListener(type, handler) {
       document.listeners[type] = handler;
@@ -391,6 +438,16 @@ function launch() {
 
   const seen = [];
   const invoked = [];
+  const aiCalls = [];
+  const eventHandlers = [];
+
+  function emit(event, payload) {
+    for (const entry of eventHandlers) {
+      if (entry.name === event) {
+        entry.handler({ event, payload });
+      }
+    }
+  }
 
   async function invoke(command, args) {
     invoked.push(command);
@@ -398,7 +455,7 @@ function launch() {
     seen.push({ command, url, language: args && args.language });
     if (command === 'vc_app_info') {
       return {
-        version: '1.1.0',
+        version: '1.2.0',
         platform: 'linux',
         arch: 'x86_64',
         data_dir: '/home/user/.local/share/vidcraft'
@@ -409,6 +466,24 @@ function launch() {
     }
     if (command === 'vc_fetch_bytes') {
       return { status: 500, base64: '', content_type: 'image/jpeg' };
+    }
+    if (command === 'vc_ai_chat') {
+      const request = args && args.request;
+      aiCalls.push(request);
+      const prompt = String((request.messages.slice(-1)[0] || {}).content || '').slice(0, 40);
+      const answer = 'Model answer for: ' + prompt;
+      // Stream it the way Rust does: fragments over `vc_ai_delta`, then the
+      // complete text as the return value.
+      if (request.stream) {
+        const half = Math.ceil(answer.length / 2);
+        emit('vc_ai_delta', { provider: request.provider, text: answer.slice(0, half) });
+        emit('vc_ai_delta', { provider: request.provider, text: answer.slice(half) });
+      }
+      return {
+        text: answer,
+        provider: request.provider,
+        model: request.model || 'default-model'
+      };
     }
     if (command !== 'vc_http') {
       throw new Error('unexpected bridge command ' + command);
@@ -482,7 +557,22 @@ function launch() {
       }
     },
     scrollTo: () => {},
-    __TAURI__: { core: { invoke } }
+    confirm: () => true,
+    __TAURI__: {
+      core: { invoke },
+      event: {
+        listen: async (name, handler) => {
+          const entry = { name, handler };
+          eventHandlers.push(entry);
+          return () => {
+            const index = eventHandlers.indexOf(entry);
+            if (index !== -1) {
+              eventHandlers.splice(index, 1);
+            }
+          };
+        }
+      }
+    }
   };
   sandbox.globalThis = sandbox;
   sandbox.window = sandbox;
@@ -505,10 +595,10 @@ function launch() {
 
   const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms === undefined ? 20 : ms));
 
-  function nav(section) {
-    const item = navItems.find((node) => node.getAttribute('data-section') === section);
+  function nav(screen) {
+    const item = tabs.find((node) => node.getAttribute('data-screen') === screen);
     if (!item) {
-      throw new Error('no nav item for ' + section);
+      throw new Error('no tab for ' + screen);
     }
     document.listeners.click({ target: { closest: () => item } });
     return item;
@@ -519,7 +609,7 @@ function launch() {
     document.listeners.click({ target: { closest: () => byId('btn-settings') } });
   }
 
-  return { byId, document, sandbox, seen, invoked, storage, tick, nav, openSettings, navItems };
+  return { byId, document, sandbox, seen, invoked, aiCalls, eventHandlers, storage, tick, nav, openSettings, tabs };
 }
 
 module.exports = { launch };

@@ -1,408 +1,426 @@
-<!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<!doctype html>
+<html lang="en" dir="ltr">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="color-scheme" content="dark light" />
-    <title>VidCraft — local-first YouTube studio</title>
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#09090B" />
+    <meta
+      name="description"
+      content="VidCraft — offline-first YouTube growth studio: real outlier X-Ray, keyword opportunity, SEO and thumbnail audits, on-device coaching."
+    />
+    <title>VidCraft</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
-  <body class="app" data-theme="dark">
+  <body data-screen="home">
     <a class="skip-link" href="#app-main">Skip to content</a>
 
-    <div class="app-shell">
-      <!-- One nav element: fixed 5-tab bar on phones, left rail on desktop. -->
-      <nav class="app-nav" aria-label="Sections">
-        <div class="nav-brand">
-          <svg class="nav-brand__mark" viewBox="0 0 512 512" aria-hidden="true">
-            <defs>
-              <linearGradient id="vc-brand-gradient" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#22d3ee" />
-                <stop offset="1" stop-color="#a855f7" />
-              </linearGradient>
-            </defs>
-            <rect width="512" height="512" rx="112" fill="url(#vc-brand-gradient)" />
-            <path d="M195 148 L195 364 L374 256 Z" fill="#ffffff" />
-          </svg>
-          <span class="nav-brand__text">
-            <strong>VidCraft</strong>
-            <small>local · no keys</small>
-          </span>
+    <!-- icon sprite: 1.7px strokes, no fills, no glow -->
+    <svg width="0" height="0" aria-hidden="true" focusable="false" style="position: absolute">
+      <defs>
+        <symbol id="i-home" viewBox="0 0 24 24">
+          <path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4v-5.5H9V20H5a1 1 0 0 1-1-1z" />
+        </symbol>
+        <symbol id="i-outliers" viewBox="0 0 24 24">
+          <path d="M4 19V9m5 10V5m5 14v-7m5 7V8" />
+        </symbol>
+        <symbol id="i-ideas" viewBox="0 0 24 24">
+          <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z" />
+        </symbol>
+        <symbol id="i-coach" viewBox="0 0 24 24">
+          <path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-5 4z" />
+        </symbol>
+        <symbol id="i-optimize" viewBox="0 0 24 24">
+          <path d="M4 7h7m4 0h5M4 17h5m4 0h7M13 4v6M9 14v6" />
+        </symbol>
+        <symbol id="i-settings" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="3" />
+          <path
+            d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2A1.7 1.7 0 0 0 4.7 9a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9A1.7 1.7 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.4 1z"
+          />
+        </symbol>
+        <symbol id="i-switch" viewBox="0 0 24 24">
+          <path d="M4 8h13l-3-3m3 11H4l3 3" />
+        </symbol>
+        <symbol id="i-chevron" viewBox="0 0 24 24">
+          <path d="m9 6 6 6-6 6" />
+        </symbol>
+        <symbol id="i-send" viewBox="0 0 24 24">
+          <path d="M4 12h15m-5-5 5 5-5 5" />
+        </symbol>
+        <symbol id="i-prev" viewBox="0 0 24 24">
+          <path d="m14 6-6 6 6 6" />
+        </symbol>
+      </defs>
+    </svg>
+
+    <div class="app">
+      <header class="app-header">
+        <div class="app-header__titles">
+          <h1 class="app-header__title" id="app-title">Home</h1>
+          <p class="app-header__subtitle" id="app-subtitle">Local-first · no account, no keys</p>
         </div>
-
-        <button class="nav-item is-active" type="button" data-section="home" aria-current="page">
-          <svg class="nav-item__icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 11.4 12 4l8 7.4" />
-            <path d="M6.4 10.2V20h11.2v-9.8" />
-            <path d="M10 20v-4.4h4V20" />
-          </svg>
-          <span class="nav-item__label">Home</span>
+        <button class="icon-btn" id="btn-settings" type="button" aria-label="Settings">
+          <svg aria-hidden="true" focusable="false"><use href="#i-settings" /></svg>
         </button>
+      </header>
 
-        <button class="nav-item" type="button" data-section="outliers">
-          <svg class="nav-item__icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 16.5 9 11l3.5 3.4L20 6" />
-            <path d="M14.6 6H20v5.4" />
-            <path d="M4 20h16" />
-          </svg>
-          <span class="nav-item__label">Outliers</span>
-        </button>
-
-        <button class="nav-item" type="button" data-section="ideas">
-          <svg class="nav-item__icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M9 18h6" />
-            <path d="M10 21h4" />
-            <path d="M12 3a6 6 0 0 0-3.6 10.8c.5.4.8 1 .8 1.7v.5h5.6v-.5c0-.7.3-1.3.8-1.7A6 6 0 0 0 12 3Z" />
-          </svg>
-          <span class="nav-item__label">Ideas</span>
-        </button>
-
-        <button class="nav-item" type="button" data-section="coach">
-          <svg class="nav-item__icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M20 12.5c0 3.6-3.6 6.5-8 6.5a9.6 9.6 0 0 1-2.6-.3L5 21l1.1-3.4A6.3 6.3 0 0 1 4 12.5C4 8.9 7.6 6 12 6s8 2.9 8 6.5Z" />
-            <path d="M9.4 12.4h.01M12 12.4h.01M14.6 12.4h.01" />
-          </svg>
-          <span class="nav-item__label">Coach</span>
-        </button>
-
-        <button class="nav-item" type="button" data-section="optimize">
-          <svg class="nav-item__icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M5 20v-6M5 10V4M12 20v-9M12 7V4M19 20v-4M19 12V4" />
-            <path d="M2.6 14h4.8M9.6 7h4.8M16.6 16h4.8" />
-          </svg>
-          <span class="nav-item__label">Optimize</span>
-        </button>
-
-        <div class="nav-foot">
-          <p class="nav-foot__line">No accounts. No API keys. No telemetry.</p>
-          <button class="nav-foot__btn" type="button" id="btn-rail-settings" data-section="settings">
-            Settings &amp; data
-          </button>
-        </div>
-      </nav>
-
-      <div class="app-body">
-        <header class="app-header">
-          <div class="app-header__titles">
-            <h1 class="app-header__title" id="page-title">Home</h1>
-            <p class="app-header__subtitle" id="page-subtitle">Your channel, measured — not estimated.</p>
-          </div>
-          <div class="app-header__actions">
-            <span class="pill" id="engine-chip">local engine</span>
-            <button
-              class="icon-btn"
-              type="button"
-              id="btn-settings"
-              data-section="settings"
-              aria-label="Settings and data"
-              title="Settings and data"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="12" r="3.2" />
-                <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0 1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 2.9 15a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.4-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 4.1a2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9 2 2 0 1 1 0 4Z" />
-              </svg>
+      <main class="app-main" id="app-main" tabindex="-1">
+        <!-- ============================================================ HOME -->
+        <section class="screen" id="section-home" aria-labelledby="app-title">
+          <div class="home-head" id="home-head">
+            <div class="avatar" id="home-avatar" aria-hidden="true">
+              <span id="home-avatar-initial">VC</span>
+            </div>
+            <div class="home-head__id">
+              <h2 class="home-head__name" id="home-name">No channel connected</h2>
+              <p class="home-head__meta" id="home-meta">Paste a handle, a name or a channel URL</p>
+            </div>
+            <button class="icon-btn" id="btn-switch-channel" type="button" aria-label="Switch channel">
+              <svg aria-hidden="true" focusable="false"><use href="#i-switch" /></svg>
             </button>
           </div>
-        </header>
 
-        <main class="app-main" id="app-main">
-          <!-- ---------------------------------------------------------- Home -->
-          <section class="view" id="section-home" aria-labelledby="page-title">
-            <div class="card onboarding" id="home-onboarding">
-              <div class="card__head">
-                <h2 class="card__title">Connect your channel</h2>
-                <span class="pill pill--soft">step 1</span>
+          <form class="connect" id="connect-form" autocomplete="off">
+            <label class="sr-only" for="channel-input">Channel handle, name or URL</label>
+            <input
+              class="input"
+              id="channel-input"
+              type="text"
+              inputmode="text"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="@handle, channel name or URL"
+            />
+            <button class="btn btn--primary" id="btn-connect" type="submit">Connect</button>
+          </form>
+          <div class="hits" id="channel-hits" aria-live="polite"></div>
+          <p class="status" id="home-status" role="status" aria-live="polite"></p>
+
+          <div id="home-dashboard" hidden>
+            <div class="kpi-grid" id="home-kpis"></div>
+
+            <div class="section-head" style="margin: 18px 0 10px">
+              <h2>Recent uploads</h2>
+              <span id="home-uploads-note">measured from the public page</span>
+            </div>
+            <div class="list" id="home-uploads"></div>
+          </div>
+        </section>
+
+        <!-- ======================================================== OUTLIERS -->
+        <section class="screen" id="section-outliers" hidden>
+          <form class="form-row" id="scan-form" autocomplete="off">
+            <label class="sr-only" for="niche-input">Niche or keyword to scan</label>
+            <input
+              class="input"
+              id="niche-input"
+              type="search"
+              placeholder="Search a niche, e.g. mechanical keyboards"
+              autocapitalize="off"
+              spellcheck="false"
+            />
+            <button class="btn btn--primary" id="btn-scan" type="submit">Scan</button>
+          </form>
+
+          <div class="seg" id="outlier-filters" role="tablist" aria-label="Video type"></div>
+          <p class="status muted" id="outliers-summary"></p>
+          <div class="list" id="outlier-list"></div>
+          <p class="status" id="outlier-status" role="status" aria-live="polite"></p>
+        </section>
+
+        <!-- =========================================================== IDEAS -->
+        <section class="screen" id="section-ideas" hidden>
+          <div class="deck" id="ideas-deck" hidden>
+            <div class="deck__head">
+              <span class="counter" id="idea-counter">0 of 0</span>
+              <span id="ideas-source">from live YouTube data</span>
+              <span class="row" style="gap: 4px">
+                <button class="icon-btn" id="btn-idea-prev" type="button" aria-label="Previous idea">
+                  <svg aria-hidden="true" focusable="false"><use href="#i-prev" /></svg>
+                </button>
+                <button class="icon-btn" id="btn-idea-next" type="button" aria-label="Next idea">
+                  <svg aria-hidden="true" focusable="false"><use href="#i-chevron" /></svg>
+                </button>
+              </span>
+            </div>
+            <article class="idea-card" id="idea-card" aria-live="polite"></article>
+            <div class="idea-actions">
+              <button class="btn btn--ghost" id="btn-idea-dismiss" type="button">Dismiss</button>
+              <button class="btn" id="btn-idea-save" type="button">Save</button>
+              <button class="btn btn--primary" id="btn-idea-coach" type="button">Open in Coach</button>
+            </div>
+          </div>
+
+          <div class="empty" id="ideas-empty">
+            Ideas are mined from your channel's own titles, tags and live YouTube search results.
+            Connect a channel and build the deck — every card carries the measurements behind it.
+          </div>
+          <button class="btn btn--block" id="btn-ideas-build" type="button">
+            Build ideas from my channel
+          </button>
+          <p class="status" id="ideas-status" role="status" aria-live="polite"></p>
+        </section>
+
+        <!-- =========================================================== COACH -->
+        <section class="screen screen--chat" id="section-coach" hidden>
+          <div class="chat" id="coach-log" aria-live="polite"></div>
+          <div class="chips chips--prompt" id="coach-chips"></div>
+          <form class="composer" id="coach-form" autocomplete="off">
+            <label class="sr-only" for="coach-input">Message the coach</label>
+            <input
+              class="input"
+              id="coach-input"
+              type="text"
+              placeholder="Ask about your channel…"
+              autocapitalize="sentences"
+            />
+            <button class="btn btn--primary" id="btn-coach-send" type="submit" aria-label="Send">
+              <svg
+                width="18"
+                height="18"
+                aria-hidden="true"
+                focusable="false"
+                style="fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round"
+              >
+                <use href="#i-send" />
+              </svg>
+            </button>
+          </form>
+          <p class="status" id="coach-status" role="status" aria-live="polite">
+            <span id="coach-provider-note">No model configured — answers use measured facts.</span>
+          </p>
+        </section>
+
+        <!-- ======================================================== OPTIMIZE -->
+        <section class="screen" id="section-optimize" hidden>
+          <div class="field">
+            <label class="field__label" for="optimize-picker">
+              <span>Video</span>
+              <span class="field__hint" id="optimize-picker-hint">from your channel</span>
+            </label>
+            <select class="input" id="optimize-picker"></select>
+          </div>
+
+          <form class="form-row" id="optimize-form" autocomplete="off">
+            <label class="sr-only" for="optimize-url">YouTube video URL or id</label>
+            <input
+              class="input"
+              id="optimize-url"
+              type="text"
+              placeholder="Paste a video URL or id"
+              autocapitalize="off"
+              spellcheck="false"
+            />
+            <button class="btn" id="btn-load-url" type="submit">Open</button>
+          </form>
+          <p class="status" id="optimize-status" role="status" aria-live="polite"></p>
+
+          <div class="screen" id="optimize-panel" hidden>
+            <div class="score-row">
+              <div class="score-row__ring" id="opt-ring" aria-hidden="true"></div>
+              <div class="score-row__text">
+                <span class="score-row__value" id="opt-score-label">SEO 0/100</span>
+                <p class="score-row__fix" id="opt-top-fix"></p>
               </div>
-              <p class="muted">
-                Search any channel by <strong>@handle</strong>, name or link. VidCraft fetches YouTube's own public
-                pages from this device — no API key, no sign-in, no proxy.
-              </p>
-              <form class="field-row" id="connect-form" autocomplete="off">
-                <label class="sr-only" for="channel-input">Channel handle, name or URL</label>
-                <input
-                  class="input"
-                  id="channel-input"
-                  name="channel"
-                  type="search"
-                  inputmode="search"
-                  enterkeyhint="search"
-                  placeholder="@mkbhd · MrBeast · channel URL"
-                />
-                <button class="btn btn--primary" id="btn-connect" type="submit">Connect</button>
-              </form>
-              <div class="hits" id="channel-hits"></div>
-              <p class="status" id="home-status" role="status" aria-live="polite"></p>
             </div>
 
-            <div class="home-dashboard" id="home-dashboard" hidden></div>
-          </section>
+            <div class="card parts" id="opt-parts"></div>
 
-          <!-- ------------------------------------------------------ Outliers -->
-          <section class="view" id="section-outliers" hidden>
-            <div class="card">
-              <div class="card__head">
-                <h2 class="card__title">Outlier X-Ray</h2>
-                <span class="pill pill--soft">live search</span>
-              </div>
-              <p class="muted">
-                Type any niche. VidCraft reads the real search results, measures each channel's median views and
-                scores every video against it.
-              </p>
-              <form class="field-row" id="scan-form" autocomplete="off">
-                <label class="sr-only" for="niche-input">Niche or topic</label>
-                <input
-                  class="input"
-                  id="niche-input"
-                  name="niche"
-                  type="search"
-                  inputmode="search"
-                  enterkeyhint="search"
-                  placeholder="minecraft · ai tools · home gym"
-                />
-                <button class="btn btn--primary" id="btn-scan" type="submit">Find outliers</button>
-              </form>
-              <div class="chip-row" id="outlier-filters"></div>
-              <div class="summary" id="outlier-summary"></div>
-              <p class="status" id="outlier-status" role="status" aria-live="polite"></p>
-            </div>
-            <div class="feed" id="outlier-list"></div>
-          </section>
+            <label class="field">
+              <span class="field__label">
+                <span>Title</span>
+                <span class="field__hint" id="opt-title-count">0/100</span>
+              </span>
+              <input class="input" id="opt-title" type="text" maxlength="140" />
+            </label>
 
-          <!-- --------------------------------------------------------- Ideas -->
-          <section class="view" id="section-ideas" hidden>
-            <div class="card">
-              <div class="card__head">
-                <h2 class="card__title">Today's idea queue</h2>
-                <button class="btn btn--ghost btn--sm" id="btn-refresh-ideas" type="button">Rebuild</button>
-              </div>
-              <p class="muted" id="ideas-status" role="status" aria-live="polite">
-                Built from your channel and the outliers you scanned.
-              </p>
-            </div>
-            <div class="ideas" id="ideas-list"></div>
-            <div class="card plan" id="idea-plan" hidden></div>
-          </section>
+            <label class="field">
+              <span class="field__label"><span>Description</span></span>
+              <textarea class="input" id="opt-description" spellcheck="true"></textarea>
+            </label>
 
-          <!-- --------------------------------------------------------- Coach -->
-          <section class="view" id="section-coach" hidden>
-            <div class="card">
-              <div class="card__head">
-                <h2 class="card__title">Coach</h2>
-                <span class="pill pill--soft" id="coach-tier">on-device</span>
+            <div class="field">
+              <span class="field__label">
+                <span>Tags</span>
+                <span class="field__hint" id="opt-tag-count">0 tags</span>
+              </span>
+              <input
+                class="input"
+                id="opt-tags"
+                type="text"
+                placeholder="comma separated"
+                autocapitalize="off"
+                spellcheck="false"
+              />
+              <div class="row row--between">
+                <button class="btn btn--sm" id="btn-copy-tags" type="button">Copy all</button>
+                <button class="btn btn--sm" id="btn-refresh-keywords" type="button">
+                  Live suggestions
+                </button>
               </div>
-              <form class="field-row" id="coach-form" autocomplete="off">
-                <label class="sr-only" for="coach-input">Ask the coach</label>
-                <input
-                  class="input"
-                  id="coach-input"
-                  name="question"
-                  type="text"
-                  enterkeyhint="send"
-                  placeholder="Why did my last upload underperform?"
-                />
-                <button class="btn btn--primary" id="btn-coach-send" type="submit">Ask</button>
-              </form>
-              <form class="field-row" id="breakdown-form" autocomplete="off">
-                <label class="sr-only" for="coach-url">YouTube video URL</label>
-                <input
-                  class="input"
-                  id="coach-url"
-                  name="video"
-                  type="url"
-                  inputmode="url"
-                  enterkeyhint="go"
-                  placeholder="Paste a video URL for a viral breakdown"
-                />
-                <button class="btn" id="btn-breakdown" type="submit">Break down</button>
-              </form>
-              <div class="chip-row" id="coach-suggestions"></div>
-              <p class="status" id="coach-status" role="status" aria-live="polite"></p>
-            </div>
-            <div class="chat" id="coach-log" aria-live="polite"></div>
-          </section>
-
-          <!-- ------------------------------------------------------ Optimize -->
-          <section class="view" id="section-optimize" hidden>
-            <div class="card">
-              <div class="card__head">
-                <h2 class="card__title">Optimize a video</h2>
-                <span class="pill pill--soft">SEO + feed preview</span>
-              </div>
-              <form class="field-row" id="optimize-form" autocomplete="off">
-                <label class="sr-only" for="optimize-url">Video URL or ID</label>
-                <input
-                  class="input"
-                  id="optimize-url"
-                  name="video"
-                  type="text"
-                  enterkeyhint="go"
-                  placeholder="Video URL or ID"
-                />
-                <button class="btn btn--primary" id="btn-load-video" type="submit">Load</button>
-              </form>
-              <label class="field" for="optimize-picker">
-                <span class="field__label">Or pick one of your uploads</span>
-                <select class="input" id="optimize-picker"></select>
-              </label>
-              <p class="status" id="optimize-status" role="status" aria-live="polite"></p>
             </div>
 
-            <div class="workspace" id="optimize-workspace" hidden>
-              <div class="card editor">
-                <div class="ring-row">
-                  <div class="ring" id="opt-ring"></div>
-                  <div class="ring-row__text">
-                    <strong id="opt-score-label">0 / 100</strong>
-                    <p class="muted" id="opt-next-tip">Start typing to see the live audit.</p>
+            <div class="chips" id="keyword-chips"></div>
+
+            <details class="panel" id="feed-preview-panel">
+              <summary>Live YouTube feed preview</summary>
+              <div class="panel__body">
+                <div class="row">
+                  <div class="seg" id="feed-mode" role="tablist" aria-label="Preview device">
+                    <button class="seg__btn is-active" type="button" data-mode="mobile">Mobile</button>
+                    <button class="seg__btn" type="button" data-mode="desktop">Desktop</button>
+                  </div>
+                  <div class="seg" id="feed-theme" role="tablist" aria-label="Preview theme">
+                    <button class="seg__btn is-active" type="button" data-theme="dark">Dark</button>
+                    <button class="seg__btn" type="button" data-theme="light">Light</button>
                   </div>
                 </div>
-
-                <label class="field" for="opt-title">
-                  <span class="field__label">Title <em class="field__hint" id="opt-title-count">0/100</em></span>
-                  <input class="input" id="opt-title" type="text" maxlength="100" placeholder="Your video title" />
-                </label>
-
-                <label class="field" for="opt-description">
-                  <span class="field__label">Description</span>
-                  <textarea
-                    class="input input--area"
-                    id="opt-description"
-                    rows="7"
-                    maxlength="5000"
-                    placeholder="What the video delivers, chapters, links…"
-                  ></textarea>
-                </label>
-
-                <label class="field" for="opt-tags">
-                  <span class="field__label">Tags</span>
-                  <input class="input" id="opt-tags" type="text" placeholder="comma, separated, tags" />
-                </label>
-
-                <div class="row-between">
-                  <span class="muted" id="opt-tag-count">0 tags</span>
-                  <button class="btn btn--sm" id="btn-copy-tags" type="button">Copy all tags</button>
+                <div class="preview-stage">
+                  <div id="feed-preview" style="width: 100%"></div>
                 </div>
-
-                <div class="chip-row" id="keyword-chips"></div>
-                <div class="parts" id="opt-parts"></div>
-                <ul class="tips" id="opt-tips"></ul>
+                <label class="field">
+                  <span class="field__label"><span>Thumbnail text</span></span>
+                  <input class="input" id="thumb-text" type="text" maxlength="60" />
+                </label>
+                <div class="row">
+                  <label class="field" style="flex: 1 1 auto">
+                    <span class="field__label"><span>Background</span></span>
+                    <input class="input" id="thumb-color" type="color" value="#09090b" />
+                  </label>
+                  <button class="btn" id="btn-thumb-audit" type="button">Audit thumbnail</button>
+                </div>
+                <p class="status" id="thumb-contrast"></p>
+                <div class="list" id="thumb-audit"></div>
               </div>
+            </details>
 
-              <div class="card">
-                <h3 class="card__title">Feed preview</h3>
-                <div class="seg" id="feed-mode" role="group" aria-label="Preview device">
-                  <button class="seg__btn is-active" type="button" data-mode="mobile">Mobile</button>
-                  <button class="seg__btn" type="button" data-mode="desktop">Desktop</button>
-                </div>
-                <div class="seg" id="feed-theme" role="group" aria-label="Preview theme">
-                  <button class="seg__btn is-active" type="button" data-theme="dark">Dark</button>
-                  <button class="seg__btn" type="button" data-theme="light">Light</button>
-                </div>
-                <div class="preview-stage" id="feed-preview"></div>
-
-                <label class="field" for="thumb-text">
-                  <span class="field__label">Overlay text</span>
-                  <input class="input" id="thumb-text" type="text" maxlength="40" placeholder="3 WORDS MAX" />
-                </label>
-                <label class="field" for="thumb-color">
-                  <span class="field__label">Text colour</span>
-                  <input class="input input--color" id="thumb-color" type="color" value="#ffffff" />
-                </label>
-                <p class="status" id="contrast-status" role="status" aria-live="polite"></p>
-
-                <button class="btn btn--sm btn--block" id="btn-thumb-audit" type="button">
-                  Audit thumbnail (100 pts)
+            <details class="panel" id="transcript-panel">
+              <summary>Transcript</summary>
+              <div class="panel__body transcript">
+                <button class="btn btn--sm" id="btn-transcript" type="button">
+                  Load transcript
                 </button>
-                <div class="parts" id="thumb-audit"></div>
+                <div class="transcript__text" id="transcript-box" hidden></div>
+                <div class="list" id="transcript-chapters"></div>
               </div>
+            </details>
 
-              <div class="card">
-                <div class="card__head">
-                  <h3 class="card__title">Transcript</h3>
-                  <button class="btn btn--sm" id="btn-transcript" type="button">Load</button>
-                </div>
-                <p class="muted">
-                  Captions are read from the public watch page. Nothing is uploaded; missing captions print
-                  <strong>No Data</strong> instead of an invented script.
-                </p>
-                <div class="transcript" id="transcript-box"></div>
-              </div>
-            </div>
-          </section>
+            <button class="btn btn--block" id="btn-save-tags" type="button">Save tags</button>
+          </div>
+        </section>
 
-          <!-- ------------------------------------------------------ Settings -->
-          <section class="view" id="section-settings" hidden>
-            <div class="card">
-              <h2 class="card__title">Engine</h2>
-              <p class="muted" id="settings-engine">Detecting the local runtime…</p>
-              <p class="muted">
-                VidCraft always ships a deterministic engine, so coaching, titles, tags and outlines work offline.
-                If you run a local model (Ollama, llama.cpp, LM Studio), point VidCraft at it — the endpoint must be
-                on this machine.
-              </p>
-              <label class="field" for="setting-language">
-                <span class="field__label">Autocomplete language</span>
-                <select class="input" id="setting-language">
-                  <option value="en">English</option>
-                  <option value="es">Español</option>
-                  <option value="pt">Português</option>
-                  <option value="hi">हिन्दी</option>
-                  <option value="id">Bahasa Indonesia</option>
-                  <option value="de">Deutsch</option>
-                  <option value="fr">Français</option>
-                  <option value="ja">日本語</option>
-                </select>
+        <!-- ========================================================= SETTINGS -->
+        <section class="screen" id="section-settings" hidden>
+          <div class="card" style="display: grid; gap: 12px">
+            <div class="field">
+              <label class="field__label" for="ai-provider">
+                <span>Coach model</span>
+                <span class="field__hint">optional — free keys only</span>
               </label>
-              <label class="field" for="setting-endpoint">
-                <span class="field__label">Local model endpoint (optional)</span>
-                <input
-                  class="input"
-                  id="setting-endpoint"
-                  type="url"
-                  inputmode="url"
-                  placeholder="http://127.0.0.1:11434/v1"
-                />
-              </label>
-              <div class="row">
-                <button class="btn btn--primary btn--sm" id="btn-save-settings" type="button">Save</button>
-                <button class="btn btn--sm" id="btn-toggle-theme" type="button">Switch to light</button>
-              </div>
-              <p class="status" id="settings-status" role="status" aria-live="polite"></p>
+              <select class="input" id="ai-provider">
+                <option value="off">Off — measured facts only</option>
+                <option value="local">On-device server (llama.cpp · Ollama · LM Studio)</option>
+                <option value="gemini">Google Gemini (AI Studio free key)</option>
+                <option value="groq">Groq (free key)</option>
+                <option value="openrouter">OpenRouter (free models)</option>
+              </select>
             </div>
 
-            <div class="card">
-              <h2 class="card__title">This build</h2>
-              <dl class="kv">
-                <dt>Version</dt>
-                <dd id="settings-version">…</dd>
-                <dt>Platform</dt>
-                <dd id="settings-platform">…</dd>
-                <dt>Data folder</dt>
-                <dd id="settings-data-dir">…</dd>
-                <dt>Network</dt>
-                <dd>youtube.com, suggestqueries.google.com, i.ytimg.com, yt3.googleusercontent.com — nothing else</dd>
-              </dl>
-              <div class="row">
-                <button class="btn btn--sm" id="btn-copy-datadir" type="button">Copy path</button>
-                <button class="btn btn--sm" id="btn-export-json" type="button">Export data</button>
-                <button class="btn btn--sm btn--danger" id="btn-wipe" type="button">Delete local data</button>
-              </div>
-              <p class="status" id="data-status" role="status" aria-live="polite"></p>
-            </div>
+            <label class="field">
+              <span class="field__label" for="ai-key">
+                <span>API key</span>
+                <span class="field__hint">stored on this device only</span>
+              </span>
+              <input
+                class="input"
+                id="ai-key"
+                type="password"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="paste the free key"
+              />
+            </label>
 
-            <div class="card">
-              <h2 class="card__title">Privacy in one line</h2>
-              <p class="muted">
-                The webview loads only local files, every request leaves through the Rust bridge with a host
-                allowlist, and every number on screen comes from a page you fetched. When something cannot be
-                measured, VidCraft prints <strong>No Data</strong>.
-              </p>
+            <label class="field">
+              <span class="field__label" for="ai-model">
+                <span>Model</span>
+                <span class="field__hint">blank uses the provider default</span>
+              </span>
+              <input class="input" id="ai-model" type="text" spellcheck="false" />
+            </label>
+
+            <label class="field" id="ai-endpoint-field">
+              <span class="field__label" for="ai-endpoint">
+                <span>Local endpoint</span>
+                <span class="field__hint">loopback only</span>
+              </span>
+              <input
+                class="input"
+                id="ai-endpoint"
+                type="text"
+                spellcheck="false"
+                placeholder="http://127.0.0.1:11434/v1"
+              />
+            </label>
+
+            <div class="row">
+              <button class="btn btn--primary" id="btn-save-ai" type="button">Save</button>
+              <button class="btn" id="btn-test-ai" type="button">Test</button>
             </div>
-          </section>
-        </main>
-      </div>
+            <p class="status" id="ai-status" role="status" aria-live="polite"></p>
+            <p class="muted">
+              VidCraft needs no key: with the model off, the coach answers with the numbers it
+              measured and names what it cannot measure. Keys are sent only to the provider you
+              pick, through the native bridge — never to VidCraft.
+            </p>
+          </div>
+
+          <div class="card">
+            <label class="field" for="setting-language">
+              <span class="field__label"><span>Autocomplete language</span></span>
+              <select class="input" id="setting-language"></select>
+            </label>
+          </div>
+
+          <div class="card" style="display: grid; gap: 12px">
+            <div class="dl" id="app-info"></div>
+            <div class="row">
+              <button class="btn btn--sm" id="btn-export" type="button">Export JSON</button>
+              <button class="btn btn--sm btn--danger" id="btn-wipe" type="button">Clear library</button>
+            </div>
+            <p class="status" id="export-status" role="status" aria-live="polite"></p>
+          </div>
+
+          <button class="btn btn--block" id="btn-settings-close" type="button">Back to Home</button>
+        </section>
+      </main>
+
+      <nav class="tabbar" id="tabbar" aria-label="Screens">
+        <button class="tab is-active" id="tab-home" type="button" data-screen="home" aria-current="page">
+          <svg class="tab__icon" aria-hidden="true" focusable="false"><use href="#i-home" /></svg>
+          <span class="tab__label">Home</span>
+        </button>
+        <button class="tab" id="tab-outliers" type="button" data-screen="outliers">
+          <svg class="tab__icon" aria-hidden="true" focusable="false"><use href="#i-outliers" /></svg>
+          <span class="tab__label">Outliers</span>
+        </button>
+        <button class="tab" id="tab-ideas" type="button" data-screen="ideas">
+          <svg class="tab__icon" aria-hidden="true" focusable="false"><use href="#i-ideas" /></svg>
+          <span class="tab__label">Ideas</span>
+        </button>
+        <button class="tab" id="tab-coach" type="button" data-screen="coach">
+          <svg class="tab__icon" aria-hidden="true" focusable="false"><use href="#i-coach" /></svg>
+          <span class="tab__label">Coach</span>
+        </button>
+        <button class="tab" id="tab-optimize" type="button" data-screen="optimize">
+          <svg class="tab__icon" aria-hidden="true" focusable="false"><use href="#i-optimize" /></svg>
+          <span class="tab__label">Optimize</span>
+        </button>
+      </nav>
     </div>
 
+    <!-- Shared packages first (vendored copies), then the mirrored modules. -->
     <script src="vendor/yt-parser.js"></script>
     <script src="vendor/local-db.js"></script>
     <script src="vendor/charts.js"></script>

@@ -4,6 +4,99 @@ All notable changes to VidCraft are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] — 2026-12-21
+
+The app was rebuilt around a native matte design system, its content templates
+were deleted, and coaching now runs on a real model — on-device or with the
+user's own free key. The Shorts `0 views` parser bug is fixed and covered by
+regression tests.
+
+### Added
+
+**Real model in the app (`vc_ai_chat`)**
+- New Rust command that talks to a model through one audited path: a loopback
+  server (llama.cpp, Ollama, LM Studio) or a cloud provider the user opted into
+  with their own free key — Google Gemini (AI Studio), Groq or OpenRouter.
+- Provider URLs, auth headers and payload shapes live in Rust (Gemini
+  `generateContent`, OpenAI-compatible `chat/completions`); the webview only
+  hands over messages, so a key never appears in a URL or a log.
+- Prompt cap (256 KiB), reply cap (4 MiB), 120 s timeout, and a loopback-only
+  rule for the local endpoint.
+- Settings screen with provider picker, key, model, endpoint, Save and Test.
+- Coach sends `VidCraftStudio.coachMessages()`: a system rule that forbids
+  inventing numbers, the measured context as JSON, the last turns, then the
+  question.
+- **Token streaming.** The command asks the provider for server-sent events and
+  emits each fragment as a `vc_ai_delta` event (`AppHandle::emit`), so the
+  bubble fills as the model writes; the full text is still returned as the
+  command result, so a dropped event self-heals.
+
+**Measured idea engine**
+- `seedPhrases()` mines the channel's own titles, tags and descriptions (never
+  just the channel name), weighted by repetition.
+- Each seed is expanded with the real autocomplete endpoint, then every query is
+  searched live; each result set is scored with `analyzeResults()` —
+  competition (small-channel share + reach pressure), velocity (median
+  views/hour), outlier count and top multiplier.
+- `buildIdeas()` ranks the cards High / Medium / Low and writes a reason
+  sentence that only contains measured numbers.
+
+### Changed
+
+**Native matte design system (both Android and desktop)**
+- Tokens: canvas `#09090B`, surface `#131316`, input `#1C1C21`, hairline border
+  `#242429`, text `#FAFAFA` / `#8E8E93` / `#52525B` (decorative only), one royal
+  blue CTA `#2563EB` with white text, and green/amber/red only as 6px dots and
+  score-ring strokes. No gradients, no glow, no shadows.
+- Typography: system stack, tabular numerals for every measured metric.
+- Metrics: 16px screen padding, 14px card padding, 16px card radius, 44px
+  minimum touch targets, header `padding-top: max(14px, env(safe-area-inset-top))`
+  and scroll containers `padding-bottom: calc(74px + env(safe-area-inset-bottom))`.
+- Layout: five tabs (Home, Outliers, Ideas, Coach, Optimize) with a fixed
+  bottom bar; the layout switches at 768px instead of 900px.
+- Home: identity header with switch-channel, 2x2 KPI grid (recent views, avg
+  VPH, top outlier, avg SEO), recent uploads with 16:9 / 9:16 thumbnails and a
+  tap-to-optimize chevron.
+- Outliers: full-width search, `All | Shorts | Long-Form` segmented filter, one
+  crisp multiplier badge per card.
+- Ideas: single-card deck with an `n of m` counter, prediction dot, measured
+  reason, and Dismiss / Save / Open in Coach.
+- Coach: full-height chat — blue user bubbles, assistant markdown, horizontal
+  quick-prompt chips above a sticky composer.
+- Optimize: video picker, SVG score ring beside the single top fix, title
+  counter, description, tag chips with Copy all, collapsible feed preview and
+  transcript panels.
+- Ideas, titles, tags, scripts and coach replies no longer use templates —
+  including the extension's Instant Coach, whose title/tag/outline generators
+  now only rank real candidates (current title, measured competitor titles,
+  autocomplete phrases, caption chapters).
+
+### Fixed
+- **Shorts reported `0 views`.** `shortsItemToItem` read the count from
+  `overlayMetadata.primaryText` — the *title* — while `shortsLockupViewModel`
+  carries it in `secondaryText` / `accessibilityText`. A new exported
+  `shortsViewText()` validates every known shape (`viewCountText`,
+  `shortViewCountText`, `overlayMetadata.secondaryText|primaryText.accessibilityText`,
+  `accessibilityText`, `contentMetadata.viewCountText`) and accepts a bare count
+  only when the whole node is one. `videoRendererToItem` now also marks Shorts
+  via `navigationEndpoint…url`, and reel items fall back to `accessibilityText`.
+- The Optimize screen scored the *published* listing instead of the draft while
+  the user was editing; the ring, the top fix and the counters now follow edits.
+
+### Removed
+- Every hardcoded content template: the fixed idea cards, the hook/script
+  builders, the static competition/potential scores and the fabricated
+  title/tag generators.
+
+### Verification
+- `node scripts/run-tests.mjs` → **221 tests** (29 studio-core, 24 UI contract,
+  28 app flow, 32 parser, plus scoring/AI/DB/core suites).
+- `npm run check` → vendored copies in sync, 119 golden cases, extension and
+  app validators green (`5 Rust commands, 5 bridge calls, 114 element ids,
+  5 sections`).
+- `cargo test --workspace` (Rust core + the new `vc_ai_chat` unit tests) runs in
+  CI on the release commit.
+
 ## [1.1.0] — 2026-12-21
 
 The desktop/Android app was rebuilt from scratch as a real, mobile-first studio:
