@@ -340,7 +340,7 @@ fn ai_provider(value: &str) -> Result<String, String> {
         Ok(provider)
     } else {
         Err(format!(
-            ""{value}" is not a supported provider (use gemini, groq, openrouter or local)"
+            "\"{value}\" is not a supported provider (use gemini, groq, openrouter or local)"
         ))
     }
 }
