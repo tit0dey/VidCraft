@@ -27,7 +27,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  var VERSION = '1.1.0';
+  var VERSION = '1.2.0';
   var EMBEDDING_DIM = 96;
   var TIERS = ['builtin', 'runtime', 'webgpu', 'instant'];
 
@@ -401,21 +401,6 @@
    * Tier 4: the Instant Coach (deterministic, always offline)
    * ------------------------------------------------------------------ */
 
-  var YEAR = 2026;
-
-  var TITLE_PATTERNS = [
-    function (kw) { return kw + ' for Beginners (' + YEAR + ')'; },
-    function (kw) { return 'I Tried ' + kw + ' for 30 Days'; },
-    function (kw) { return '7 ' + kw + ' Mistakes Everyone Makes'; },
-    function (kw) { return 'The Truth About ' + kw; },
-    function (kw) { return kw + ' in 10 Minutes (Step by Step)'; },
-    function (kw) { return 'Stop Doing ' + kw + ' Like This'; },
-    function (kw) { return 'Why Your ' + kw + ' Feels So Slow'; },
-    function (kw) { return kw + ': 5 Proven Shortcuts Nobody Shares'; },
-    function (kw) { return 'I Rebuilt My ' + kw + ' Setup From Scratch'; },
-    function (kw) { return 'The Cheapest Way to Learn ' + kw; }
-  ];
-
   function titleCase(text) {
     return String(text || '')
       .split(/\s+/)
@@ -426,35 +411,50 @@
   }
 
   /**
-   * Generates title candidates and ranks them with the real SEO scorer, so the
-   * suggestions are graded by the same rules the audit uses.
+   * Ranks title candidates that actually exist: the creator's current title,
+   * real competitor titles measured on the search page and real autocomplete
+   * phrases. Nothing is synthesised — when there is no candidate but the
+   * keyword itself, that is all you get.
    */
   function suggestTitles(context) {
     var ctx = context || {};
     var keyword = String(ctx.keyword || '').trim();
     var limit = ctx.limit || 6;
     var scorer = ctx.scorer || null;
-    if (!keyword) {
+
+    var pool = [];
+    function push(value) {
+      var title = String(value || '').replace(/\s+/g, ' ').trim();
+      if (title.length < 4 || title.length > 100) {
+        return;
+      }
+      var key = title.toLowerCase();
+      for (var i = 0; i < pool.length; i += 1) {
+        if (pool[i].key === key) {
+          return;
+        }
+      }
+      pool.push({ key: key, title: title });
+    }
+
+    push(ctx.currentTitle);
+    (Array.isArray(ctx.competitorTitles) ? ctx.competitorTitles : []).forEach(push);
+    (Array.isArray(ctx.suggestions) ? ctx.suggestions : []).forEach(function (value) {
+      push(titleCase(value));
+    });
+    if (keyword) {
+      push(titleCase(keyword));
+    }
+    if (pool.length === 0) {
       return [];
     }
-    var kw = titleCase(keyword);
-    var seen = [];
-    var candidates = [];
-    for (var i = 0; i < TITLE_PATTERNS.length; i += 1) {
-      var title = TITLE_PATTERNS[i](kw).replace(/\s+/g, ' ').trim();
-      if (seen.indexOf(title) === -1) {
-        seen.push(title);
-        candidates.push(title);
-      }
-    }
-    if (ctx.currentTitle && seen.indexOf(ctx.currentTitle) === -1) {
-      candidates.push(String(ctx.currentTitle));
-    }
-    var scored = candidates.map(function (title, index) {
-      var score = scorer && typeof scorer.titleScore === 'function'
-        ? scorer.titleScore({ keyword: keyword, title: title, description: '', tags: [] })
-        : Math.max(0, 25 - Math.abs(52 - title.length) / 2);
-      return { title: title, length: title.length, score: score, index: index };
+
+    var scored = pool.map(function (entry, index) {
+      var score =
+        scorer && typeof scorer.titleScore === 'function'
+          ? scorer.titleScore({ keyword: keyword, title: entry.title, description: '', tags: [] })
+          : Math.max(0, 25 - Math.abs(52 - entry.title.length) / 2);
+      return { title: entry.title, length: entry.title.length, score: score, index: index };
     });
     scored.sort(function (a, b) {
       if (b.score !== a.score) {
@@ -467,9 +467,10 @@
     });
   }
 
-  var TAG_SUFFIXES = ['', ' tutorial', ' for beginners', YEAR + '', ' tips', ' guide', ' explained'];
-
-  /** Builds a deduplicated tag set mixing head terms and long tails. */
+  /**
+   * Tag candidates from real sources only: the keyword the creator typed, real
+   * autocomplete phrases and the tags already on the video.
+   */
   function suggestTags(context) {
     var ctx = context || {};
     var keyword = String(ctx.keyword || '').trim().toLowerCase();
@@ -482,20 +483,14 @@
       }
     }
     push(keyword);
-    for (var i = 0; i < TAG_SUFFIXES.length; i += 1) {
-      if (keyword) {
-        push(keyword + TAG_SUFFIXES[i]);
-      }
-    }
+    (Array.isArray(ctx.suggestions) ? ctx.suggestions : []).forEach(push);
+    var existing = Array.isArray(ctx.existing) ? ctx.existing : [];
+    existing.forEach(push);
     var words = tokenize(keyword);
     for (var w = 0; w < words.length; w += 1) {
       if (words[w].length >= 4) {
         push(words[w]);
       }
-    }
-    var existing = ctx.existing || [];
-    for (var e = 0; e < existing.length && pool.length < limit; e += 1) {
-      push(existing[e]);
     }
     return pool.slice(0, limit);
   }
@@ -513,25 +508,29 @@
     return m + ':' + ss;
   }
 
-  /** Builds a chaptered outline that satisfies the audit's chapter rule. */
+  /**
+   * Chapter list from chapters that were actually measured (a caption track or
+   * an existing description). With no measurement it returns an empty plan
+   * instead of inventing section names.
+   */
   function outline(context) {
     var ctx = context || {};
-    var keyword = titleCase(ctx.keyword || 'your topic');
-    var duration = Number(ctx.durationSeconds) || 480;
-    var slots = [
-      'Intro: what you will get',
-      keyword + ' basics in 60 seconds',
-      'The setup nobody shows you',
-      'Live walkthrough',
-      'Common mistakes to avoid',
-      'Results and next steps'
-    ];
-    var step = Math.max(1, Math.floor(duration / slots.length));
-    var chapters = slots.map(function (label, index) {
-      return { seconds: index * step, at: formatTimestamp(index * step), label: label };
+    var source = Array.isArray(ctx.chapters) ? ctx.chapters : [];
+    var chapters = [];
+    source.forEach(function (chapter) {
+      var seconds = Math.max(0, Math.round(Number(chapter.seconds !== undefined ? chapter.seconds : chapter.startSeconds) || 0));
+      var label = String(chapter.label || chapter.title || '').replace(/\s+/g, ' ').trim();
+      if (!label) {
+        return;
+      }
+      chapters.push({ seconds: seconds, at: formatTimestamp(seconds), label: label });
+    });
+    chapters.sort(function (a, b) {
+      return a.seconds - b.seconds;
     });
     return {
       chapters: chapters,
+      measured: chapters.length > 0,
       text: chapters.map(function (c) { return c.at + ' ' + c.label; }).join('\n')
     };
   }
@@ -648,8 +647,20 @@
       tier: 'instant',
       headline: headline,
       actions: actions,
-      titleIdeas: suggestTitles({ keyword: ctx.keyword || '', limit: 5, scorer: ctx.scorer }),
-      tagIdeas: suggestTags({ keyword: ctx.keyword || '', limit: 12 }),
+      titleIdeas: suggestTitles({
+        keyword: ctx.keyword || '',
+        currentTitle: ctx.title || '',
+        competitorTitles: ctx.competitorTitles || [],
+        suggestions: ctx.suggestions || [],
+        limit: 5,
+        scorer: ctx.scorer
+      }),
+      tagIdeas: suggestTags({
+        keyword: ctx.keyword || '',
+        suggestions: ctx.suggestions || [],
+        existing: ctx.tags || [],
+        limit: 12
+      }),
       nextSteps: actions.slice(0, 3).map(function (a) { return a.title; })
     };
   }

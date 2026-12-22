@@ -90,7 +90,7 @@ art can never drift from its source.
 
 1. `npm run check && npm run rust:check` — everything green locally.
 2. Merge to `main` with CI green on the PR.
-3. `git tag v1.1.0 && git push origin v1.1.0`.
+3. `git tag v1.2.0 && git push origin v1.2.0`.
 4. `.github/workflows/release.yml` publishes the browser archives, builds the
    three desktop installers through `tauri-action`, and builds + signs the
    Android APK.

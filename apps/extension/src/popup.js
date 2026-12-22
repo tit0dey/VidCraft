@@ -415,8 +415,10 @@
       }));
     });
 
-    $('outline-text').textContent = outline.text;
-    $('ideas-source').textContent = 'Instant Coach · ' + titles.length + ' titles scored with the same engine as your SEO audit.';
+    $('outline-text').textContent =
+      outline.text || 'No chapters measured yet — open a video with captions and VidCraft will use them.';
+    $('ideas-source').textContent =
+      'Instant Coach · ' + titles.length + ' real candidate' + (titles.length === 1 ? '' : 's') + ' scored with the same engine as your SEO audit.';
   }
 
   async function askLocalModel() {

@@ -4,7 +4,7 @@
 reporting, no remote configuration, no advertising identifier and no server
 component. The project has no backend to send data to.
 
-Last updated: 2026-12-21 · applies to v1.1.0 of the browser extension and the
+Last updated: 2026-12-21 · applies to v1.2.0 of the browser extension and the
 desktop/Android app.
 
 ## What leaves your device
@@ -18,6 +18,22 @@ Only three kinds of request, all to hosts declared in `apps/extension/manifest.j
 | `i.ytimg.com`, `yt3.googleusercontent.com` | Thumbnail bytes so pixels can be sampled locally | The image URL |
 
 Nothing else. There is no fourth host, no CDN, no font server and no proxy.
+
+## Optional model providers
+
+The app ships with no model and needs none. If you choose to add one in
+Settings, the app talks to exactly one destination you picked:
+
+| Provider | What is sent | What is not |
+| --- | --- | --- |
+| A local server on `127.0.0.1`, `localhost` or `::1` | The prompt, to your own machine | Nothing leaves the device |
+| Google Gemini (AI Studio free key) | The prompt and your key, in a request header | Your channel data beyond the prompt, your browsing, any identifier |
+| Groq (free key) | The prompt and your key, in a request header | Same |
+| OpenRouter (free models) | The prompt, your key and a static `HTTP-Referer`/`X-Title` identifying VidCraft | Same |
+
+The key is stored in the webview's local storage on this device. It is never
+written to an export, never logged, and never sent anywhere except the provider
+you selected. Clearing the library in Settings deletes it with everything else.
 The desktop app routes the same three through its own Rust HTTP client with a
 hard allowlist; every other destination is rejected before a socket opens.
 

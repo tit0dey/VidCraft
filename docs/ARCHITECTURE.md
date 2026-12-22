@@ -72,14 +72,14 @@ markup, and that module escapes its own inputs.
 
 ### 5. `apps/app-tauri` — the native client
 The webview loads the same `scoring.js`, `yt-parser.js`, `local-db.js`,
-`ai-local.js` and vendored packages, then renders a five-tab, mobile-first
-studio (`app.js`) on top of pure logic in `studio-core.js` — input
-normalisation, outlier filtering/ranking, idea cards, scripts, SEO snapshots,
-transcript formatting and the feed-preview markup. Keeping that layer DOM-free
-is what lets `apps/app-tauri/test` verify the app's behaviour with plain
-`node --test`.
+`ai-local.js` and vendored packages, then renders the five-tab studio (`app.js`)
+on top of pure logic in `studio-core.js` — input normalisation, seed mining,
+competition/velocity analysis, idea ranking, the coaching payload, SEO
+snapshots, transcript formatting and the feed-preview markup. Keeping that layer
+DOM-free is what lets `apps/app-tauri/test` verify the app's behaviour with
+plain `node --test`.
 
-Two differences require Rust:
+Three differences require Rust:
 
 1. **CORS.** A `tauri://localhost` origin cannot fetch `youtube.com` HTML.
    `vc_http` performs the request natively behind an allowlist (only the six
@@ -88,9 +88,37 @@ Two differences require Rust:
 2. **Binary + disk.** `vc_fetch_bytes` returns base64 image bytes so pixels can
    be sampled on a canvas, and `vc_write_export` writes CSV/JSON into the app
    data directory with a sanitised file name.
+3. **A model.** `vc_ai_chat` is the only way out to a model. It owns the three
+   cloud URLs and their auth conventions (Gemini `generateContent`,
+   OpenAI-compatible `chat/completions` for Groq and OpenRouter), enforces a
+   loopback-only local endpoint, caps the prompt at 256 KiB and the reply at
+   4 MiB, and returns `{text, provider, model}`. With `stream: true` it reads
+   server-sent events chunk by chunk and emits each fragment as a
+   `vc_ai_delta` event, so the UI paints tokens as they arrive. Keys travel in a header from
+   the webview straight to the provider — never through a URL, a log or
+   VidCraft itself.
 
 The JS side installs `window.VidCraftTransport`, which the shared parsing and AI
 glue use automatically. Browsers never see it.
+
+### Idea pipeline (no templates)
+
+```
+channel uploads ──► seedPhrases()  (titles, tags, descriptions — weighted by repetition)
+                        │
+                        ▼
+        suggestqueries.google.com ──► 2 queries per seed
+                        │
+                        ▼
+   /results?search_query=… ──► parseSearchResults() ──► per-channel /videos medians
+                        │
+                        ▼
+   analyzeResults() → competition (small-channel share + reach), velocity,
+                      outliers, top multiplier, prediction
+                        │
+                        ▼
+   buildIdeas() → ranked cards with a reason sentence built from those numbers
+```
 
 ## Data flow: a watch page
 
