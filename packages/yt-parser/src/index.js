@@ -26,7 +26,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  var VERSION = '1.1.0';
+  var VERSION = '1.2.0';
 
   /* ------------------------------------------------------------------ *
    * Generic JSON walking
@@ -257,6 +257,43 @@
    * ------------------------------------------------------------------ */
 
   var MULTIPLIERS = { k: 1e3, m: 1e6, b: 1e9, thousand: 1e3, million: 1e6, billion: 1e9 };
+
+  /**
+   * Reads a view count out of a Shorts payload.
+   *
+   * Shorts never carried `viewCountText` consistently: current
+   * `shortsLockupViewModel`s put the count in `overlayMetadata.secondaryText`,
+   * older `reelItemRenderer`s use `viewCountText`, and mobile payloads only
+   * expose `accessibilityText` ("1.1M views - play Short"). `primaryText` is
+   * the **title**, so treating it as a count is what produced the "0 views"
+   * bug. Every candidate is validated against a views/plays pattern before it
+   * is parsed, so a title can never be read as a number.
+   */
+  function shortsViewText(lockup) {
+    if (!lockup || typeof lockup !== 'object') {
+      return '';
+    }
+    var overlay = lockup.overlayMetadata || {};
+    var candidates = [
+      textOf(lockup.viewCountText),
+      textOf(lockup.shortViewCountText),
+      textOf(overlay.secondaryText),
+      textOf(overlay.primaryText && overlay.primaryText.accessibilityText),
+      textOf(lockup.accessibilityText),
+      textOf(lockup.contentMetadata && lockup.contentMetadata.viewCountText)
+    ];
+    for (var i = 0; i < candidates.length; i += 1) {
+      var match = String(candidates[i] || '').match(/([\d][\d.,]*\s*[KMB]?)\s*(?:views?|plays?)\b/i);
+      if (match) {
+        return match[0];
+      }
+      // A bare count ("12K") is accepted only when the whole candidate is one.
+      if (/^\s*[\d][\d.,]*\s*(?:[KMB])?\s*$/i.test(String(candidates[i] || ''))) {
+        return candidates[i];
+      }
+    }
+    return '';
+  }
 
   /**
    * Parses YouTube's abbreviated counts: "1,234,567 views", "1.2K", "3.4M",
@@ -582,6 +619,15 @@
       return null;
     }
     var viewsText = textOf(renderer.viewCountText) || textOf(renderer.shortViewCountText);
+    if (!viewsText) {
+      viewsText = shortsViewText(renderer);
+    }
+    var navigationUrl =
+      (renderer.navigationEndpoint &&
+        renderer.navigationEndpoint.commandMetadata &&
+        renderer.navigationEndpoint.commandMetadata.webCommandMetadata &&
+        renderer.navigationEndpoint.commandMetadata.webCommandMetadata.url) ||
+      '';
     var publishedText = textOf(renderer.publishedTimeText);
     var publish = parsePublishInfo(publishedText, now);
     var durationText = textOf(renderer.lengthText);
@@ -604,6 +650,7 @@
       publishDate: isoDate(publish.date),
       durationSeconds: parseDuration(durationText),
       isLive: Boolean(renderer.isLiveNow || /watching|premiere|live/i.test(publishedText)),
+      isShort: /\/shorts\//i.test(navigationUrl),
       thumbnailUrl: pickThumbnail(renderer),
       source: 'search'
     };
@@ -613,7 +660,7 @@
     if (!reel || !reel.videoId) {
       return null;
     }
-    var viewsText = textOf(reel.viewCountText);
+    var viewsText = shortsViewText(reel);
     var publish = parsePublishInfo(textOf(reel.publishedTimeText), now);
     return {
       videoId: reel.videoId,
@@ -641,19 +688,22 @@
       (lockup.onTap && lockup.onTap.innertubeCommand && lockup.onTap.innertubeCommand.reelWatchEndpoint && lockup.onTap.innertubeCommand.reelWatchEndpoint.videoId) ||
       lockup.videoId ||
       '';
-    var viewsText = textOf(lockup.viewCountText) || textOf(lockup.overlayMetadata && lockup.overlayMetadata.primaryText);
+    var overlay = lockup.overlayMetadata || {};
+    var viewsText = shortsViewText(lockup);
+    var publishText = textOf(lockup.publishedTimeText) || textOf(overlay.secondaryText && overlay.secondaryText.simpleText);
+    var publish = parsePublishInfo(textOf(lockup.publishedTimeText), now);
     if (!videoId) {
       return null;
     }
     return {
       videoId: videoId,
       url: 'https://www.youtube.com/shorts/' + videoId,
-      title: textOf(lockup.overlayMetadata && lockup.overlayMetadata.primaryText) || textOf(lockup.accessibilityText) || '',
+      title: textOf(overlay.primaryText) || textOf(lockup.accessibilityText) || '',
       channel: { name: '', id: '' },
       views: parseCount(viewsText),
       viewsText: viewsText,
-      publishText: '',
-      daysSincePublish: parsePublishInfo(viewsText, now).daysAgo,
+      publishText: publishText,
+      daysSincePublish: publish.daysAgo,
       durationSeconds: 0,
       isLive: false,
       isShort: true,
@@ -1151,6 +1201,7 @@
     flattenText: flattenText,
     metaContent: metaContent,
     parseCount: parseCount,
+    shortsViewText: shortsViewText,
     parseDuration: parseDuration,
     parseAbsoluteDate: parseAbsoluteDate,
     parsePublishInfo: parsePublishInfo,
